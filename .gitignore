@@ -1,0 +1,27 @@
+# secrets
+.env
+*.env
+/root/.hermes/.env
+
+# runtime state and logs
+state/*.json
+state/emergency_stop
+history/*.jsonl
+logs/*.jsonl
+logs/*.log
+
+# caches/builds
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+dist/
+build/
+coverage/
+
+# local editors
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,29 @@
+{
+  "agent_name": "meteora-agent-cockpit",
+  "mode": "read_only_paper",
+  "status": "initialized",
+  "instruction": "Start small. Decide which helper script and parameters are needed. Do not load broad market data.",
+  "default_attention_order": [
+    "emergency_stop",
+    "open_position_risk",
+    "fee_claim_or_exit_opportunity",
+    "new_candidate_investigation",
+    "learning_update",
+    "pause"
+  ],
+  "context_budget_policy": {
+    "start_with_tiny_snapshot": true,
+    "deep_inspect_max_targets_per_run": 1,
+    "candidate_scan_default_limit": 5,
+    "load_raw_logs_by_default": false
+  },
+  "final_action_schema": [
+    "pause",
+    "watch",
+    "investigate_next",
+    "propose_action",
+    "execute_safe_action",
+    "approval_needed",
+    "emergency_stop"
+  ]
+}
