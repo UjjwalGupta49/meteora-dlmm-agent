@@ -47,8 +47,8 @@ Copy the captured configuration over each fresh profile:
 - `deploy/hermes/profiles/shared/learning_watch.py` →
   `~/.hermes/profiles/{meteoraresearch,meteoralab,meteorareflect}/scripts/` — shared
   **learning wrapper** (quota guard, jobs.json due check, detached LLM trigger).
-  Pass `--profile`, `--job-id`, and `--interval-hours` on the command line; see
-  `deploy/hermes/cron/README.md` for per-profile values.
+  Add it to Hermes cron as `--script learning_watch.py`; it derives the profile
+  from its installed profile scripts path and supplies the documented job defaults.
 
 ### Skills
 
@@ -76,11 +76,11 @@ surface) is loaded from the workspace; no copy needed.
 |----------------|------------------------|-------------------------|------|
 | meteoratrader  | meteora-market-watch   | `*/5 * * * *`           | `no_agent` script (`market_watch.py` wrapper) |
 | meteoratrader  | meteora-trade-decision | disabled / event-fired  | LLM, fired by the wrapper via `hermes cron resume+run` |
-| meteoraresearch| meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`, interval 6h) |
+| meteoraresearch| meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`) |
 | meteoraresearch| meteora-research-scout | disabled / event-fired  | LLM, fired by `learning_watch.py` via `hermes cron run` |
-| meteoralab     | meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`, interval 6h) |
+| meteoralab     | meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`) |
 | meteoralab     | meteora-feature-lab    | disabled / event-fired  | LLM, fired by `learning_watch.py` via `hermes cron run` |
-| meteorareflect | meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`, interval 12h) |
+| meteorareflect | meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`) |
 | meteorareflect | meteora-reflection     | disabled / event-fired  | LLM, fired by `learning_watch.py` via `hermes cron run` |
 
 Recreate them with `hermes --profile <p> cron add ...` using the prompts embedded

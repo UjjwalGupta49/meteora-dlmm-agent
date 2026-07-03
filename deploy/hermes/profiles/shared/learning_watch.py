@@ -14,6 +14,7 @@ import argparse
 import json
 import shlex
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,6 +22,11 @@ ROOT = Path('/root/meteora-agent')
 TRIGGER_LOG = ROOT / 'logs' / 'watcher_triggers.jsonl'
 AUTH_JSON = Path('/root/.hermes/auth.json')
 DELAY_SECONDS = 20
+PROFILE_DEFAULTS = {
+    'meteoraresearch': ('8e9c111efdb3', 6.0),
+    'meteoralab': ('47ea55e6c27b', 6.0),
+    'meteorareflect': ('80091d901ebe', 12.0),
+}
 
 
 def append_trigger_log(row: dict) -> None:
@@ -143,33 +149,49 @@ def schedule_learning_job(profile: str, job_id: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description='Quota-shielded learning-profile cron wrapper')
-    parser.add_argument('--profile', required=True)
-    parser.add_argument('--job-id', required=True)
-    parser.add_argument('--interval-hours', type=float, required=True)
+    parser.add_argument('--profile', default=None)
+    parser.add_argument('--job-id', default=None)
+    parser.add_argument('--interval-hours', type=float, default=None)
     args = parser.parse_args()
 
-    job = load_job(args.profile, args.job_id)
+    profile = args.profile
+    if profile is None:
+        profile = Path(__file__).resolve().parents[1].name
+        if profile not in PROFILE_DEFAULTS:
+            print(f'error: derived profile {profile!r} has no learning defaults', file=sys.stderr)
+            return 1
+
+    defaults = PROFILE_DEFAULTS.get(profile)
+    if defaults is None and (args.job_id is None or args.interval_hours is None):
+        print(f'error: profile {profile!r} has no learning defaults; pass --job-id and --interval-hours', file=sys.stderr)
+        return 1
+
+    default_job_id, default_interval_hours = defaults or (None, None)
+    job_id = args.job_id if args.job_id is not None else default_job_id
+    interval_hours = args.interval_hours if args.interval_hours is not None else default_interval_hours
+
+    job = load_job(profile, job_id)
     if job is not None and is_in_flight(job):
         return 0
 
-    if not is_due(job, args.interval_hours):
+    if not is_due(job, interval_hours):
         return 0
 
     if codex_quota_exhausted():
         append_trigger_log({
             'event': 'learning_trigger_suppressed_quota_exhausted',
-            'profile': args.profile,
+            'profile': profile,
         })
         notify(
             'learning_quota_exhausted',
-            f'All Codex accounts over limit; suppressing {args.profile} learning run. '
+            f'All Codex accounts over limit; suppressing {profile} learning run. '
             'Will retry hourly once quota resets.',
-            f'learning_quota_{args.profile}',
+            f'learning_quota_{profile}',
             6 * 3600,
         )
         return 0
 
-    schedule_learning_job(args.profile, args.job_id)
+    schedule_learning_job(profile, job_id)
     return 0
 
 
