@@ -33,9 +33,10 @@ class EscalationTests(unittest.TestCase):
             (mw.ROOT / 'state').mkdir()
             try:
                 results = []
+                state = {}
                 now = 1_000_000_000_000
                 for reasons in reasons_sequence:
-                    kept, suppressed, state = mw.apply_cooldown(reasons, POLICY, now)
+                    kept, suppressed, state = mw.apply_cooldown(reasons, POLICY, now, state)
                     mw.persist_cooldown_state(state)
                     results.append((kept, suppressed))
                     now += 300_000
@@ -82,6 +83,36 @@ class EscalationTests(unittest.TestCase):
         c = mw.fingerprint({'code': 'material_price_move'})
         self.assertNotEqual(a, b)
         self.assertNotEqual(a, c)
+
+    def test_persistent_code_uses_escalating_cooldowns(self):
+        reason = {'code': 'out_of_range', 'pool': 'P', 'position': 'A', 'severity': 'high'}
+        policy = dict(POLICY, cooldown_seconds=3600, persistent_cooldown_max_multiplier=8)
+        state = {}
+        now = 1_000_000_000_000
+        kept, suppressed, state = mw.apply_cooldown([reason], policy, now, state)
+        self.assertEqual([r['code'] for r in kept], ['out_of_range'])
+        for cool_s in (3600, 7200, 14400, 28800, 28800):
+            kept, suppressed, state = mw.apply_cooldown([reason], policy, now + cool_s * 1000 - 1, state)
+            self.assertEqual(kept, [])
+            self.assertEqual(suppressed[0]['code'], 'out_of_range')
+            now += cool_s * 1000
+            kept, suppressed, state = mw.apply_cooldown([reason], policy, now, state)
+            self.assertEqual([r['code'] for r in kept], ['out_of_range'])
+            self.assertEqual(suppressed, [])
+
+    def test_persistent_streak_resets_after_condition_clears(self):
+        reason = {'code': 'out_of_range', 'pool': 'P', 'position': 'A', 'severity': 'high'}
+        fp = mw.fingerprint(reason)
+        policy = dict(POLICY, cooldown_seconds=3600, persistent_cooldown_max_multiplier=8)
+        kept, suppressed, state = mw.apply_cooldown([reason], policy, 1_000_000_000_000, {})
+        self.assertEqual(len(kept), 1)
+        self.assertIn(fp, state)
+        kept, suppressed, state = mw.apply_cooldown([], policy, 1_000_300_000_000, state)
+        self.assertEqual(kept, [])
+        self.assertNotIn(fp, state)
+        kept, suppressed, state = mw.apply_cooldown([reason], policy, 1_000_600_000_000, state)
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(suppressed, [])
 
 
 if __name__ == '__main__':
