@@ -134,6 +134,38 @@ class WakePolicyTests(unittest.TestCase):
         self.assertEqual([r['code'] for r in kept], ['out_of_range'])
         self.assertEqual(suppressed, [])
         self.assertEqual(state[fp]['streak'], 1)
+    def _review_packet(self, positions=None, wallet_usdc=150.0):
+        pkt=self.make_packet()
+        pkt['sources']={'market_data':{'ok':True,'data':{}},'jupiter':{'ok':True,'data':{}},'meteora':{'ok':True,'data':[]},'rpc_wallet_public':{'ok':True,'data':{}}}
+        pkt['derived']['positions']=positions if positions is not None else [{'position':'P1','pool':'POOL','in_range':True}]
+        pkt['derived']['wallet']={'usdc_balance':wallet_usdc}
+        pkt['derived']['price_source_disagreement_bps']=0
+        return pkt
+    def test_idle_wallet_capital_wakes_with_positions_and_idle_usdc(self):
+        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._review_packet(), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['reasons'][0]['code'],'idle_wallet_capital')
+        self.assertEqual(ev['reasons'][0]['wallet_usdc'],150.0)
+        self.assertEqual(ev['reasons'][0]['interval_seconds'],3600)
+    def test_idle_wallet_capital_silent_when_flat(self):
+        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._review_packet(positions=[]), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertFalse(any(r.get('code')=='idle_wallet_capital' for r in ev['reasons']))
+    def test_idle_wallet_capital_silent_below_threshold(self):
+        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._review_packet(wallet_usdc=99.99), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertFalse(any(r.get('code')=='idle_wallet_capital' for r in ev['reasons']))
+    def test_idle_wallet_capital_respects_interval_cooldown(self):
+        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
+        limits={'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}
+        pkt=self._review_packet()
+        ev1=mw.evaluate(pkt, pol, limits)
+        mw.persist_cooldown_state(ev1.pop('_cooldown_state'))
+        ev2=mw.evaluate(pkt, pol, limits)
+        self.assertTrue(ev1['wakeAgent'])
+        self.assertFalse(ev2['wakeAgent'])
+        self.assertEqual(ev2['suppressed_by_cooldown'][0]['code'],'idle_wallet_capital')
     def test_replay_and_live_cooldown_sequences_match(self):
         rows=[]
         for ts in (1_000_000,1_300_000,1_600_000):

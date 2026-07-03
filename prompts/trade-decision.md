@@ -32,6 +32,9 @@ Active portfolio review wake (`active_portfolio_review`):
 - Explicitly consider: hold as-is, close, rebalance, claim, swap, add exposure on the same pool, or open additional distinct positions up to the $250 per-position cap.
 - Portfolio expansion is an option to evaluate with evidence; it is not automatic and not forbidden when gates pass.
 
+Idle wallet capital wake (`idle_wallet_capital`):
+- Wallet USDC is sitting undeployed while positions are open — evaluate a distinct entry up to the per-position cap or state why holding cash is correct (uncertain data, pending resolution, deliberate reserve).
+
 Live trading learning mode (bootstrap/probe period is over):
 - The agent is in live HYPE/USDC trading: learn, experiment, and self-improve from real positions while hard safety gates stay strict.
 - When hard safety gates are clean, prefer `enter` (new position) or justified `add`/second position up to $250 per position over `no_action`. An existing open position is not by itself a reason to refuse another distinct entry when gates pass.
