@@ -87,7 +87,9 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                     'entry_value_usd': value,
                     'snapshots': 0,
                     'snapshots_active': 0,
+                    'snapshots_with_activity_data': 0,
                     'snapshots_econ_oor': 0,
+                    'snapshots_with_econ_data': 0,
                     'fees_observed_usd': 0.0,
                     '_prev_claimable': claimable,
                 }
@@ -95,25 +97,42 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
             rec['last_seen_ms'] = ts
             rec['last_value_usd'] = value
             rec['last_claimable_fee_usd'] = claimable
-            if p.get('activeBinHasPositionLiquidity'):
-                rec['snapshots_active'] += 1
-            if p.get('economically_out_of_range'):
-                rec['snapshots_econ_oor'] += 1
+            # Older packet schemas lack these fields entirely; only count
+            # snapshots that actually carry the field, else active_time_pct
+            # reads 0% for positions that demonstrably earned fees.
+            if 'activeBinHasPositionLiquidity' in p:
+                rec['snapshots_with_activity_data'] += 1
+                if p.get('activeBinHasPositionLiquidity'):
+                    rec['snapshots_active'] += 1
+            if 'economically_out_of_range' in p:
+                rec['snapshots_with_econ_data'] += 1
+                if p.get('economically_out_of_range'):
+                    rec['snapshots_econ_oor'] += 1
             delta = claimable - rec['_prev_claimable']
             if delta > 0:
                 rec['fees_observed_usd'] += delta
             rec['_prev_claimable'] = claimable
 
-    # Join execution events by position pubkey.
+    # Join execution events by position pubkey; harvest executor-recorded
+    # attribution (strategyId/prediction) which outranks decision-time joins.
     exec_counts: dict[str, dict] = {}
+    exec_attribution: dict[str, dict] = {}
     for e in read_jsonl(executions_path):
         result = e.get('result') if isinstance(e.get('result'), dict) else {}
-        pos_key = result.get('position') or (e.get('intent') or {}).get('position') if isinstance(e.get('intent'), dict) else result.get('position')
+        intent = e.get('intent') if isinstance(e.get('intent'), dict) else {}
+        record = e.get('record') if isinstance(e.get('record'), dict) else {}
+        rec_intent = record.get('intent') if isinstance(record.get('intent'), dict) else {}
+        pos_key = result.get('position') or intent.get('position') or record.get('position')
         if not pos_key:
             continue
-        action = e.get('action') or result.get('action') or 'unknown'
+        action = e.get('action') or result.get('action') or record.get('action') or 'unknown'
         c = exec_counts.setdefault(pos_key, {})
         c[action] = c.get(action, 0) + 1
+        for src in (intent, rec_intent, result):
+            if src.get('strategyId'):
+                exec_attribution.setdefault(pos_key, {})['strategy_id'] = src['strategyId']
+            if src.get('prediction'):
+                exec_attribution.setdefault(pos_key, {})['prediction'] = src['prediction']
 
     # Best-effort strategy join: nearest enter-ish decision within 30 min of entry.
     decisions = read_jsonl(decisions_path)
@@ -128,9 +147,10 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
     for key, rec in book.items():
         rec.pop('_prev_claimable', None)
         rec['status'] = 'open' if key in latest_positions else 'closed'
-        n = rec['snapshots']
-        rec['active_time_pct'] = round(100.0 * rec['snapshots_active'] / n, 2) if n else None
-        rec['econ_oor_time_pct'] = round(100.0 * rec['snapshots_econ_oor'] / n, 2) if n else None
+        n_act = rec.get('snapshots_with_activity_data', 0)
+        n_econ = rec.get('snapshots_with_econ_data', 0)
+        rec['active_time_pct'] = round(100.0 * rec['snapshots_active'] / n_act, 2) if n_act else None
+        rec['econ_oor_time_pct'] = round(100.0 * rec['snapshots_econ_oor'] / n_econ, 2) if n_econ else None
         rec['fees_observed_usd'] = round(rec['fees_observed_usd'], 4)
         rec['lifetime_hours'] = round((rec.get('last_seen_ms', rec['first_seen_ms']) - rec['first_seen_ms']) / 3600000.0, 2)
         deployed = rec.get('entry_value_usd') or 0
@@ -146,7 +166,10 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                 strategy_id = d.get('strategy_id') or (d.get('thesis_classification') if isinstance(d.get('thesis_classification'), str) else None)
                 if strategy_id:
                     break
-        rec['strategy_id'] = strategy_id
+        attribution = exec_attribution.get(key) or {}
+        rec['strategy_id'] = attribution.get('strategy_id') or strategy_id
+        if attribution.get('prediction'):
+            rec['prediction'] = attribution['prediction']
         ledger.append(rec)
 
     ledger.sort(key=lambda r: r['first_seen_ms'])
@@ -165,6 +188,16 @@ def main() -> int:
 
     ledger, latest_ts = build_ledger(ROOT / args.history, ROOT / args.executions, ROOT / args.decisions)
     out_path = ROOT / args.out
+    # Snapshot history rotates; closed positions that predate the live window
+    # would silently vanish from a pure rebuild. Preserve prior ledger rows for
+    # positions no longer visible in the current snapshot window.
+    current_keys = {r['position'] for r in ledger}
+    for old in read_jsonl(out_path):
+        if old.get('position') and old['position'] not in current_keys:
+            old['status'] = 'closed'
+            old['from_rotated_history'] = True
+            ledger.append(old)
+    ledger.sort(key=lambda r: r.get('first_seen_ms') or 0)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix('.jsonl.tmp')
     tmp.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in ledger))

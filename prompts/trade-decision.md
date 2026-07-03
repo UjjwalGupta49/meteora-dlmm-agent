@@ -76,3 +76,11 @@ Decision-log requirements for learning:
 - Judge open positions primarily on position_fee_velocity and active-at-bin status, not pool-level fee velocity. Pool fee velocity is opportunity context; it is not evidence that OUR positions are earning.
 
 Strategy menu: config/strategy_registry.json now includes two_sided_spot_lp and bid_ask_volatility_lp alongside the existing strategies. Choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value when gates are clean.
+
+
+Deterministic arithmetic (use it, cite it):
+- `python3 scripts/il_calculator.py claim-check --claimable-usd C --sol-price P` — claim when verdict says claim; batch claims across positions in one review.
+- `python3 scripts/il_calculator.py rebalance-check --position-value V --expected-fee-velocity X --expected-active-hours H --sol-price P` — recenter only when expected POSITION-level fees beat cost with margin; paste the numbers into rationale.
+- `python3 scripts/il_calculator.py il --entry-price A --current-price B --position-value V --fees-earned-usd F` — fees-vs-IL check for hold-through-drawdown decisions.
+
+Attribution is enforced by the executor: live `enter` and `rebalance` submissions REQUIRE `--strategy-id` and `--prediction` (a falsifiable expectation, e.g. "position fee velocity >= $0.5/h within 6h else close/rebalance review"). Missing attribution fails the submit. Write the same prediction in the decision log; reflection grades it against the ledger.

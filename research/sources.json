@@ -160,6 +160,31 @@
     "ledger"
    ],
    "title": "Per-position lifecycle ledger (ground truth outcomes)"
+  },
+  {
+   "extract": false,
+   "id": "meteora_llms_txt",
+   "note": "Entry point for agent-facing Meteora docs; follow links per research question.",
+   "tags": [
+    "external",
+    "meteora",
+    "docs",
+    "llm-index"
+   ],
+   "title": "Meteora docs LLM-optimized index (llms.txt)",
+   "url": "https://docs.meteora.ag/llms.txt"
+  },
+  {
+   "extract": false,
+   "id": "geckoterminal_hype_pools",
+   "note": "Cross-check DexScreener pool volume/liquidity; data source for pool-selection question Q6.",
+   "tags": [
+    "external",
+    "api",
+    "pool-analytics"
+   ],
+   "title": "GeckoTerminal HYPE/USDC pool analytics API",
+   "url": "https://api.geckoterminal.com/api/v2/networks/solana/tokens/98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g/pools"
   }
  ]
 }

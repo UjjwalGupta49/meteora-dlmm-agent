@@ -30,3 +30,11 @@ Return compact JSON with separate trade_assessment and missed_opportunity_review
 Strategy learning source of truth: load/use the `meteora-strategy-system` skill. Patch the skill/reference strategy cards first, then sync `config/strategy_registry.json` for scripts/evals.
 
 Discovery stewardship: check research/questions.md — if the scout has not answered anything in 24h, or ANSWERED items never became proposals/cards/predicates, flag it in the output. Add new OPEN questions from unexplained patterns in trends/scorecard.
+
+
+MANDATORY accountability record (every run, no exceptions):
+Append exactly one row via `python3 scripts/journal.py policy_changes --json '{...}'` with:
+`{"actor":"meteorareflect","policy_action":"policy_change_applied|policy_change_proposed|no_change_with_reason","reason":"...","replay_result":{...},"previous_change_grade":"improved|neutral|worsened|no_prior_change","predictions_graded":N}`
+- `previous_change_grade`: judge your own last recorded change against wake efficiency and ledger outcomes since it was applied.
+- `predictions_graded`: grade every entry prediction (from executor intents / decision logs) that resolved since the last reflection; record verdicts in the run output.
+A reflection that cannot complete this record has failed its mandate and must say so in its output.

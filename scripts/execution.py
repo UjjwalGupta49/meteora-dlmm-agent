@@ -610,7 +610,24 @@ def validate_bins(args):
         raise RuntimeError("invalid_slippage_bps")
 
 
+def require_entry_attribution(strategy_id, prediction, submit):
+    """Live exposure changes must be labeled experiments. The ledger joins on
+    strategy_id; reflection grades the prediction. Dry runs pass with a warning
+    so simulation stays frictionless."""
+    missing = []
+    if not (strategy_id or "").strip():
+        missing.append("--strategy-id")
+    if not (prediction or "").strip() or len((prediction or "").strip()) < 16:
+        missing.append("--prediction (a falsifiable expectation, e.g. \'position fee velocity >= $0.5/h within 6h else close\')")
+    if missing and submit:
+        raise RuntimeError("live_entry_requires_attribution: missing " + ", ".join(missing))
+    return {"attribution_warning": "missing " + ", ".join(missing)} if missing else {}
+
+
 def add_enter_arguments(parser):
+    parser.add_argument("--strategy-id", default="")
+    parser.add_argument("--prediction", default="",
+                        help="falsifiable expectation this entry is betting on; graded by reflection")
     parser.add_argument("--pool", required=True)
     parser.add_argument("--total-x-amount", required=True)
     parser.add_argument("--total-y-amount", required=True)
@@ -742,6 +759,7 @@ def main():
             return
 
         if args.action == "enter":
+            attribution_note = require_entry_attribution(args.strategy_id, args.prediction, bool(args.submit))
             validate_bins(args)
             total_x = nonneg_int(args.total_x_amount, "total_x_amount")
             total_y = nonneg_int(args.total_y_amount, "total_y_amount")
@@ -754,8 +772,12 @@ def main():
                 "action": "enter", "pool": args.pool, "totalXAmount": str(total_x), "totalYAmount": str(total_y),
                 "minBinId": args.min_bin_id, "maxBinId": args.max_bin_id, "binRadius": args.bin_radius,
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps, "submit": bool(args.submit),
+                "strategyId": (args.strategy_id or "").strip() or None,
+                "prediction": (args.prediction or "").strip() or None,
                 "pendingPath": str(ROOT / "state/pending_transactions.json"),
             }
+            if attribution_note:
+                payload["attributionWarning"] = attribution_note["attribution_warning"]
             intent_id = make_intent("enter", payload, args.submit)
 
         elif args.action == "close":
@@ -776,6 +798,7 @@ def main():
             intent_id = make_intent("claim_fees", payload, args.submit)
 
         elif args.action == "rebalance":
+            require_entry_attribution(args.strategy_id, args.prediction, bool(args.submit))
             if valid_bps(args.remove_bps, "remove_bps", full_close=True) != 10_000:
                 raise RuntimeError("rebalance_requires_full_close")
             validate_bins(args)
@@ -787,6 +810,8 @@ def main():
                 raise RuntimeError("max_usd_per_position_exceeded")
             add = {
                 "pool": args.pool, "totalXAmount": str(total_x), "totalYAmount": str(total_y),
+                "strategyId": (args.strategy_id or "").strip() or None,
+                "prediction": (args.prediction or "").strip() or None,
                 "minBinId": args.min_bin_id, "maxBinId": args.max_bin_id, "binRadius": args.bin_radius,
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps,
             }

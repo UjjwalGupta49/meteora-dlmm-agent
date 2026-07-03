@@ -2,6 +2,10 @@
 
 These cards are the canonical strategy definitions. Keep them concise, evidence-based, and safe. If a card changes, sync `config/strategy_registry.json` so deterministic tools can consume the same strategy.
 
+## Decision arithmetic
+
+`scripts/il_calculator.py` provides claim-check, rebalance-check, and fees-vs-IL subcommands. Rebalance/claim/hold-through-drawdown reasoning should cite its numbers; "pool is busy" is not a rebalance justification — expected POSITION-level fees vs cost is.
+
 ## Outcome evidence loop
 
 Every card must be judged against `research/strategy_scorecard.json` and `history/position_ledger.jsonl`, not against how sensible it sounds. Rules for card maintenance:
