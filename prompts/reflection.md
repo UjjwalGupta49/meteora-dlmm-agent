@@ -7,7 +7,7 @@ At start:
 2. Read MEMORY.md, config/trading_limits.json, config/wake_conditions.json, recent logs/decisions.jsonl, logs/executions.jsonl, logs/policy_changes.jsonl, and all relevant five-minute snapshots in history/market_snapshots.jsonl.
 
 Ground-truth review (do this before the sections below):
-- Read history/position_ledger.jsonl, history/equity_curve.jsonl, research/strategy_scorecard.json, and research/market_trends.json.
+- Read history/position_ledger.jsonl, history/equity_curve.jsonl, research/strategy_scorecard.json, research/market_trends.json, and history/prediction_grades.jsonl; count graded predictions in `predictions_graded`.
 - Grade every position closed since the last reflection: was the entry thesis right, what did it earn vs its invalidation risk, was the exit timely? Record the verdicts.
 - Compare equity vs hold-USDC and vs 50/50 benchmarks; state plainly whether the strategy set is beating doing nothing, and attribute the gap (fees earned vs price drift vs costs).
 - When a scorecard evidence note has repeated across two or more reflections, promote it: patch references/strategy-cards.md (canonical learning surface) and move the lesson into MEMORY.md "Validated lessons".
