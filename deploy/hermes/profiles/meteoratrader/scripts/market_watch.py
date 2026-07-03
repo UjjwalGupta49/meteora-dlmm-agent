@@ -103,6 +103,8 @@ def refresh_learning_artifacts() -> None:
     cmds = heavy + cmds
     if _stale(ROOT / 'research' / 'market_trends.json', HEAVY_REFRESH_INTERVAL_S):
         cmds.append(['python3', 'scripts/market_trends.py'])
+    if _stale(ROOT / 'research' / 'rubric_report.json', HEAVY_REFRESH_INTERVAL_S):
+        cmds.append(['python3', 'scripts/rubric_report.py'])
     for cmd in cmds:
         try:
             proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=120)
