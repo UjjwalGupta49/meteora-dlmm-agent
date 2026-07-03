@@ -1,23 +1,23 @@
 {
  "by_side": {
   "one_sided_usdc": {
-   "avg_active_time_pct": 36.19,
-   "avg_econ_oor_time_pct": 21.19,
-   "avg_fee_yield_pct_per_day": 0.9425,
+   "avg_active_time_pct": 36.01,
+   "avg_econ_oor_time_pct": 21.37,
+   "avg_fee_yield_pct_per_day": 0.94,
    "closed": 5,
    "deployed_usd": 1374.9,
-   "fees_observed_usd": 23.85,
+   "fees_observed_usd": 23.9,
    "n": 7,
    "open": 2,
    "realized_pnl_estimate_usd": 4.98
   },
   "two_sided": {
-   "avg_active_time_pct": 27.93,
-   "avg_econ_oor_time_pct": 22.95,
-   "avg_fee_yield_pct_per_day": 0.7367,
+   "avg_active_time_pct": 27.76,
+   "avg_econ_oor_time_pct": 23.13,
+   "avg_fee_yield_pct_per_day": 0.7348,
    "closed": 10,
    "deployed_usd": 2769.53,
-   "fees_observed_usd": 42.63,
+   "fees_observed_usd": 42.68,
    "n": 14,
    "open": 4,
    "realized_pnl_estimate_usd": 19.18
@@ -25,23 +25,23 @@
  },
  "by_strategy": {
   "low_criteria_probe_lp": {
-   "avg_active_time_pct": 39.0,
-   "avg_econ_oor_time_pct": 31.35,
-   "avg_fee_yield_pct_per_day": 0.8607,
+   "avg_active_time_pct": 38.8,
+   "avg_econ_oor_time_pct": 31.56,
+   "avg_fee_yield_pct_per_day": 0.8578,
    "closed": 9,
    "deployed_usd": 2753.56,
-   "fees_observed_usd": 43.04,
+   "fees_observed_usd": 43.13,
    "n": 14,
    "open": 5,
    "realized_pnl_estimate_usd": 3.17
   },
   "mean_reversion_dip_lp": {
-   "avg_active_time_pct": 98.34,
-   "avg_econ_oor_time_pct": 1.66,
-   "avg_fee_yield_pct_per_day": 0.78,
+   "avg_active_time_pct": 97.53,
+   "avg_econ_oor_time_pct": 2.47,
+   "avg_fee_yield_pct_per_day": 0.776,
    "closed": 0,
    "deployed_usd": 110.99,
-   "fees_observed_usd": 2.55,
+   "fees_observed_usd": 2.56,
    "n": 1,
    "open": 1,
    "realized_pnl_estimate_usd": null
@@ -70,27 +70,27 @@
   }
  },
  "equity_latest": {
-  "bench_hold_5050": 1169.7865,
+  "bench_hold_5050": 1173.0899,
   "bench_hold_usdc": 1119.1282,
-  "claimable_usd": 37.6695,
-  "hype_price_usd": 68.978678,
-  "pnl_vs_5050": 9.3486,
-  "pnl_vs_usdc": 60.0069,
+  "claimable_usd": 37.775,
+  "hype_price_usd": 69.352096,
+  "pnl_vs_5050": 6.1516,
+  "pnl_vs_usdc": 60.1133,
   "position_count": 6,
   "positions_value_usd": 1140.2315,
   "sol_balance": 0.358986309,
-  "total_usd": 1179.1351,
-  "ts_ms": 1783075841075,
-  "wallet_hype_usd": 0.1817,
+  "total_usd": 1179.2415,
+  "ts_ms": 1783079708066,
+  "wallet_hype_usd": 0.1827,
   "wallet_usdc": 1.0523
  },
- "equity_points": 198,
+ "equity_points": 199,
  "evidence_notes": [
-  "one_sided_usdc: n=7, avg active-at-bin time 36.19%, avg econ-OOR time 21.19%, avg fee yield 0.9425%/day.",
-  "two_sided: n=14, avg active-at-bin time 27.93%, avg econ-OOR time 22.95%, avg fee yield 0.7367%/day.",
-  "Equity: $1179.1351 vs hold-USDC $1119.1282 (pnl 60.0069) and vs 50/50 $1169.7865 (pnl 9.3486)."
+  "one_sided_usdc: n=7, avg active-at-bin time 36.01%, avg econ-OOR time 21.37%, avg fee yield 0.94%/day.",
+  "two_sided: n=14, avg active-at-bin time 27.76%, avg econ-OOR time 23.13%, avg fee yield 0.7348%/day.",
+  "Equity: $1179.2415 vs hold-USDC $1119.1282 (pnl 60.1133) and vs 50/50 $1173.0899 (pnl 6.1516)."
  ],
- "generated_at_ms": 1783078810441,
+ "generated_at_ms": 1783080749274,
  "how_to_use": "Read this before entry/rebalance decisions and in every reflection. Notes are evidence, not rules. Grade closed positions against their entry thesis; update strategy cards when a note repeats across reflections.",
  "positions_total": 21
 }

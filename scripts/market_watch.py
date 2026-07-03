@@ -386,6 +386,16 @@ def load_policy():
         safe={'schema_version':1,'enabled_conditions':['emergency_stop','stale_or_disagreeing_data','pending_transaction'],'cooldown_seconds':0,'stale_data_wakes':True,'pending_tx_wakes':True}
         return safe, 'invalid_config_using_safe_defaults: '+str(e)
 
+def magnitude_severity(value, threshold, base='medium'):
+    # Escalation ladder: >=3x threshold is a materially louder signal than the
+    # one that started a cooldown, so it gets a higher tier (and with the tier
+    # in the cooldown fingerprint, a fresh immediate wake).
+    try:
+        if threshold and abs(float(value)) >= 3*abs(float(threshold)): return 'high'
+    except Exception:
+        pass
+    return base
+
 def raw_reasons(packet, policy, limits, now=None, external_state=True):
     reasons=[]; enabled=set(policy.get('enabled_conditions',[])); d=packet.get('derived') or {}
     if external_state and (ROOT/limits.get('emergency_stop_path','state/emergency_stop')).exists() and 'emergency_stop' in enabled: reasons.append({'code':'emergency_stop','severity':'critical','cooldown_exempt':True})
@@ -393,7 +403,7 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
     if stale and policy.get('stale_data_wakes') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'stale_or_disagreeing_data','sources':stale,'severity':'high'})
     if d.get('pair_errors') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'wrong_pair_configured','pools':[x.get('pool') for x in d['pair_errors']],'severity':'critical','cooldown_exempt':True})
     dis=d.get('price_source_disagreement_bps')
-    if dis is not None and dis>limits.get('max_source_price_disagreement_bps',75) and policy.get('source_disagreement_wakes') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'source_disagreement','bps':dis,'severity':'high'})
+    if dis is not None and dis>limits.get('max_source_price_disagreement_bps',75) and policy.get('source_disagreement_wakes') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'source_disagreement','bps':dis,'severity':'high','magnitude_tier':magnitude_severity(dis, limits.get('max_source_price_disagreement_bps',75))})
     active_pending_count = None
     if external_state:
         pending,pending_error=load_json_checked(Path('state/pending_transactions.json'), [], expected_type=list, empty_is_error=True, missing_is_error=True)
@@ -423,10 +433,17 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
         if active_recs and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
             reasons.append({'code':'strategy_recommendation','severity':'medium','recommendations':active_recs[:5],'count':len(active_recs)})
     m=d.get('market') or {}; rets=m.get('price_returns_bps') or {}
-    if 'material_price_move' in enabled and (abs(rets.get('5m') or 0)>=policy.get('material_price_move_bps_5m',60) or abs(rets.get('15m') or 0)>=policy.get('material_price_move_bps_15m',120)): reasons.append({'code':'material_price_move','returns_bps':rets,'severity':'medium'})
-    if 'volume_growth' in enabled and (m.get('volume_growth_ratio') or 0)>=policy.get('volume_growth_ratio',1.8) and (m.get('volume_usd_5m') or 0)>=policy.get('volume_min_usd_5m',100000): reasons.append({'code':'volume_growth','ratio':m.get('volume_growth_ratio'),'volume_usd_5m':m.get('volume_usd_5m'),'severity':'medium'})
+    if 'material_price_move' in enabled and (abs(rets.get('5m') or 0)>=policy.get('material_price_move_bps_5m',60) or abs(rets.get('15m') or 0)>=policy.get('material_price_move_bps_15m',120)):
+        _t5=magnitude_severity(rets.get('5m') or 0, policy.get('material_price_move_bps_5m',60)); _t15=magnitude_severity(rets.get('15m') or 0, policy.get('material_price_move_bps_15m',120))
+        _tier='high' if 'high' in (_t5,_t15) else 'medium'
+        reasons.append({'code':'material_price_move','returns_bps':rets,'severity':_tier,'magnitude_tier':_tier})
+    if 'volume_growth' in enabled and (m.get('volume_growth_ratio') or 0)>=policy.get('volume_growth_ratio',1.8) and (m.get('volume_usd_5m') or 0)>=policy.get('volume_min_usd_5m',100000):
+        _tv=magnitude_severity(m.get('volume_growth_ratio') or 0, policy.get('volume_growth_ratio',1.8))
+        reasons.append({'code':'volume_growth','ratio':m.get('volume_growth_ratio'),'volume_usd_5m':m.get('volume_usd_5m'),'severity':_tv,'magnitude_tier':_tv})
     fg=d.get('fee_generation') or {}
-    if 'fee_velocity_change' in enabled and abs(fg.get('fee_velocity_change_pct') or 0) >= (policy.get('fee_velocity_growth_ratio',1.5)-1)*100: reasons.append({'code':'fee_velocity_change','fee_velocity_change_pct':fg.get('fee_velocity_change_pct'),'severity':'medium'})
+    if 'fee_velocity_change' in enabled and abs(fg.get('fee_velocity_change_pct') or 0) >= (policy.get('fee_velocity_growth_ratio',1.5)-1)*100:
+        _tf=magnitude_severity(fg.get('fee_velocity_change_pct') or 0, (policy.get('fee_velocity_growth_ratio',1.5)-1)*100)
+        reasons.append({'code':'fee_velocity_change','fee_velocity_change_pct':fg.get('fee_velocity_change_pct'),'severity':_tf,'magnitude_tier':_tf})
     range_risk_enabled='position_range_risk' in enabled or 'position_liquidity_inactive' in enabled
     for pos in d.get('positions') or []:
         if pos.get('out_of_range') and range_risk_enabled: reasons.append({'code':'out_of_range','pool':pos.get('pool'),'position':pos.get('position'),'activeBinId':pos.get('activeBinId'),'lowerBinId':pos.get('lowerBinId'),'upperBinId':pos.get('upperBinId'),'severity':'high','cooldown_exempt':bool(pos.get('newly_out_of_range'))})
@@ -438,6 +455,7 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
 
 def fingerprint(reason):
     stable={'code':reason.get('code')}
+    if reason.get('magnitude_tier') is not None: stable['magnitude_tier']=reason.get('magnitude_tier')
     for key in ('pool','position','sources'):
         if reason.get(key) is not None: stable[key]=reason.get(key)
     if reason.get('operations') is not None:

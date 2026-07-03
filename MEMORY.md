@@ -1,54 +1,44 @@
 # Meteora Agent Operational Memory
 
 ## Current stance
-- Live scope is Meteora DLMM HYPE/USDC only. SOL is gas/reserve only; keep >=0.25 SOL. HYPE indicators come from Binance USD-M futures HYPEUSDT plus Jupiter quote/Meteora/RPC/pool metrics; never use Binance HYPER.
-- Live trading is enabled with strict executor gates. Per-position cap is config/trading_limits.json max_usd_per_position ($250 currently). Multiple positions are allowed; portfolio cap applies only if max_total_exposure_usd is explicitly configured.
-- Prefer hold/no_action when data is stale, sources disagree, pending tx is unresolved, emergency stop exists, position sync is unknown before exposure increase, or executor build/simulation/confirmation fails.
-- Latest trade-decision (material_price_move wake): reconcile ok; unresolved manual-review pending close on 9Ub7...JoUX (idempotency 177a4f9b7331c1238f4ea282, signature unknown) still blocks close/rebalance/add/claim/swap. HYPE ~$69.01; 5m -30bp / 15m -6bp / 1h +92bp; RSI 65.9; source_disagreement_bps 6.59; pool fee_velocity ~$724/h but position_fee_velocity negative. Six ANCx positions ~$1,140; five one-sided USDC economically inactive at active bin (active above owned liquidity); one formally OOR (3sjcH7YW). ~$37 claimable. no_action until pending resolved.
-- First order of business when quota returns: resolve pending 9Ub7 close (manual review / on-chain status), then review dead one-sided positions against invalidation triggers one-at-a-time.
+- Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; never HYPER.
+- Per-position cap $250 (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
+- Fail closed: stale/disagreeing data, unresolved pending, emergency stop, sync unknown before exposure increase, executor sim/build failure.
+- Portfolio: equity ~$1,179 (+$60 vs hold-USDC, +$6 vs 50/50 per scorecard). Six ANCx positions ~$1,140; ~$38 claimable. Five one-sided USDC positions economically inactive at active bin; one formally OOR (`3sjcH7YW`, ~$111). Pool fee_velocity ~$600/h but position_fee_velocity negative.
+- **Blocker:** pending close `9Ub7…JoUX` idempotency `177a4f9b7331c1238f4ea282` status unknown/manual_review — blocks close/rebalance/add/claim/swap until resolved on-chain or manually.
 
 ## Validated lessons
-- (2026-07-03, ledger n=6) One-sided USDC DLMM entries are directional short-vol bets, not neutral LP: all six live entries went economically out of range when HYPE trended up, earning ~zero fees on ~$1,029 of $1,140 for days. One-sided requires a recorded directional thesis + invalidation trigger; otherwise prefer Jupiter-assisted two-sided inventory.
-- (2026-07-03) Pool-level fee_velocity is opportunity context only. Position-level fee velocity and active-at-bin status are the evidence that OUR capital is earning; several holds were justified by pool fee velocity while positions earned nothing.
+- One-sided USDC DLMM = directional short-vol bet: six entries went econ-dead on HYPE uptrend; ~$1,029 of ~$1,140 earned ~zero fees for days. Record directional thesis + invalidation; prefer Jupiter-assisted two-sided when quote quality allows.
+- Pool fee_velocity is context only; position-level fee velocity + active-at-bin status prove OUR capital is earning.
+- `mean_reversion_dip_lp` (n=1) shows highest active-at-bin % in scorecard; `momentum_fee_lp` closed book shows 0% active-at-bin — do not treat pool fee spikes as momentum add authority.
+- Equity can beat hold-USDC while many positions are inactive — PnL includes fees/closed legs; inactive exposure still ties capital and learning value.
 
 ## Active hypotheses
-- RSI and MACD should inform decisions but should not wake alone until replay evidence supports a combined trigger.
-- Volume growth plus fee velocity may be a better wake signal than raw volume alone.
-- Open low_criteria_probe_lp and other live positions should generate fee/range/PnL feedback for reflection; close/rebalance only if range-risk, source quality, or executor gates indicate it.
-- For in-range ANCx positions, h1/m5 fee velocity can justify holding through small fee/price drawdowns, but inactive-at-active-bin or edge-risk positions with meaningful size can be selectively closed/rebalanced one at a time when fresh data, simulation, and per-position gates are clean—except when unresolved pending blocks churn.
-- A top-fee-pool switch or positive h1 fee velocity with weak current m5 flow/CEX volume is monitor context, not an automatic add signal, especially when existing exposure already expresses the thesis.
+- RSI/MACD should not wake alone until replay supports combined triggers.
+- Volume growth + fee velocity > raw volume alone for wakes.
+- `two_sided_spot_lp` / `bid_ask_volatility_lp` still need graded live trials (coverage gap).
+- Selective one-at-a-time close/rebalance for inactive-at-active-bin or formal OOR when pending clear and sim passes.
 
 ## Repeated failure patterns
-- Avoid paper-mode assumptions; market watcher must not load signer material.
-- Never retry or duplicate unknown/partial transactions; reconcile pending first.
-- Do not recenter out-of-range, near-edge, or inactive positions blindly; require directional/range-risk/fee review and prefer one-at-a-time churn control.
-- If executor returns stale_or_missing_market_packet despite a recent gate wake, do not bypass or retry live submission in the LLM job; record hold/no_action and wait for next watcher packet.
-- If live submit helper times out after a successful dry-run but pending_transactions.json remains empty after reconcile, treat as failed/unknown-no-pending and do not duplicate retry in same cron run.
-- On ANCx binStep 20, bin_radius 40 produced DLMM InvalidPositionWidth (81-bin width invalid); radius 30 produced valid 61-bin range. Prefer radius 30 or explicit 61-bin width unless tests prove wider valid widths.
+- Watcher must not load signer material; reconcile pending before decisions; no duplicate unknown signatures.
+- ANCx binStep 20: radius 30 (61 bins) valid; radius 40 invalid width.
+- Cron submit timeout with empty pending after reconcile = unknown-no-pending, no duplicate retry same run.
+- `honcho_search` unavailable in Hermes toolset — use scorecard/ledger/MEMORY; state in risk_checks.
 
 ## Recent wake-policy changes
-- Initial bare-bones policy installed; reflection owns future tested edits.
-- Latest reflection replay baseline: current policy vs itself on 1123 HYPE snapshots produced 908 wakes (80.85%) and 215 non-wakes; reasons included position_near_edge 929, active_portfolio_review 763, fee_velocity_change 747, material_price_move 302, out_of_range 247, flat_entry_review 47, volume_growth 33. Wake conditions unchanged without evidence that a candidate improves coverage rather than adding unlabeled noise.
+- Current policy replay (2437 snapshots): 762 wakes (31.27%); top reasons: active_portfolio_review 303, position_near_edge 303, fee_velocity_change 169, position_liquidity_inactive 117, out_of_range 74. **No edit this cycle** — prior retune (fee_velocity 1.75, volume 1.5, cooldown 3600s) holding; no candidate improved interpretable coverage.
 
 ## Data/indicator gaps
-- Confirm the most reliable Meteora pool-discovery API and keep SDK pool reads as source-integrity backup.
-- honcho_search integration is not currently available in this Hermes toolset; use local MEMORY/log/history review and state this in risk_checks rather than fabricating Honcho results.
-
-## HYPE metric sources
-- HYPE RSI/MACD price-series indicators come from Binance USD-M futures HYPEUSDT, not Binance spot. TradingView HYPEUSDT.P corresponds to Binance API symbol HYPEUSDT on fapi. Do not use HYPER.
-- fee_velocity source is pool-level estimated LP fee generation: configured HYPE/USDC pool volume from DexScreener multiplied by Meteora DLMM dynamic/base fee rate after protocol fee. Position claimable-fee velocity is tracked separately and may be 0/negative due to packet deltas.
+- Promoted feature `seed_calm_high_fee` (fee_velocity>700, src_dis<20) is advisory; three prior promotions demoted for placebo scoring.
+- Telegram notify needs TELEGRAM_* in ~/.hermes/.env.
 
 ## Live trading learning mode
-- User wants bounded HYPE/USDC positions so the agent can learn from market feedback. Keep hard safety gates, but when flat and gates are clean, prefer low_criteria_probe_lp up to the configured $250 per-position cap over no_action; weak RSI/MACD/volume may affect range/amount selection but must not create a lower cap than $250 per position.
-- Wake policy: while not flat, active_portfolio_review wakes every 2 hours (7200s) for strategy/portfolio rethink.
-- Single-sided DLMM entries are edge/directional bets, not neutral range placement: with only one token side, owned liquidity sits on one side of the formal range and can become inactive at the active bin after a small move. Before opening one-sided, compare Jupiter-assisted two-sided inventory and record expected direction plus why edge/unused-liquidity risk is acceptable.
+- When flat + clean hard gates: prefer `low_criteria_probe_lp` up to $250 over no_action; weak indicators shape range/size, not cap.
+- With open book: manage inactive/OOR one-at-a-time; do not stack one-sided USDC adds into uptrend without stabilization thesis.
 
-## Self-learning system (2026-07-03 operator update)
-- Ground truth now exists: history/position_ledger.jsonl (per-position lifecycle), history/equity_curve.jsonl (hourly equity vs hold-USDC and 50/50 benchmarks, backfilled to Jun 25 inception $1,119.13), research/strategy_scorecard.json (compact aggregates + evidence notes). Watcher refreshes all three every 5 minutes. Read the scorecard first in every LLM job.
-- Wake policy retuned after replay (80.7% -> 31.2% wake rate): fee_velocity ratio 1.05->1.75, volume ratio 1.05->1.5, cooldown 300s->3600s. Transitions (new OOR, new pending, close, emergency) remain exempt and wake immediately. Watcher now skips LLM triggers while all Codex accounts are exhausted (logged as trigger_suppressed_quota_exhausted).
-- Feature lab now requires machine-checkable predicates (research/SCHEMAS.md); prior 3 promoted features were demoted as placebo-scored. Telegram alerts scaffolded in scripts/notify.py (needs TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in /root/.hermes/.env).
-- Equity through scorecard: $1,179.14 total, +$60.01 vs hold-USDC, +$9.35 vs 50/50 since Jun 25.
+## Self-learning system
+- Ground truth: `research/strategy_scorecard.json`, `history/position_ledger.jsonl`, `history/equity_curve.jsonl` (watcher refreshes). Read scorecard first in LLM jobs.
+- Watcher suppresses LLM when all Codex accounts exhausted (`trigger_suppressed_quota_exhausted`).
 
-## Model routing (2026-07-03 operator update)
-- Role-based routing: trader and lab profiles run xai grok-composer-2.5-fast (Composer 2.5, reasoning_effort high) with openai-codex gpt-5.5 as automatic fallback; research and reflection run gpt-5.5 with Composer fallback (user routed research to Codex on 2026-07-03 for deeper web-research quality). Rationale: high-frequency gate-bounded operator work goes to the cheap model; the low-frequency teacher (reflection: grading, policy edits, strategy-card changes) gets the strong model and audits the operator after the fact.
-- Hermes fallback chains trigger per-turn on 429/5xx, so either provider outage degrades gracefully instead of stopping trading. Watcher quota guard now suppresses triggers only when ALL providers are exhausted.
+## Model routing
+- Trader/lab: grok-composer-2.5-fast; research/reflection: gpt-5.5 with fallbacks per operator config.

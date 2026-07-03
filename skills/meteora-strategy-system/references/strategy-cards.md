@@ -58,7 +58,10 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Current learned note**
 - Bootstrap mode: do not wait for perfect volume/indicator alignment. If hard gates are clean and pool fee opportunity is nonzero, a learning position is acceptable learning data; weak indicators reduce size/range aggressiveness rather than automatically blocking entry.
+- **Fee timing (research Q1, 2437 snapshots):** UTC hours **13–15** show highest average pool fee velocity (~995–1294 USD/h); **05–07** weakest (~469–510). Advisory only: when choosing discretionary rebalance/add timing with equal gates, favor the afternoon UTC band; do not block off-peak learning entries.
 - When exposure is already open, distinguish pool fee spikes from add signals. If all/current positions are in range but CEX momentum is falling, RSI is weak or rolling over, MACD histogram is deteriorating, or a position is close to range edge, prefer hold/monitor over stacking more exposure until 5m/15m stabilization or persistent position-level fee capture confirms the edge.
+
+**Outcome evidence (scorecard 2026-07-03):** n=3 closed, avg active-at-bin 0%, avg econ-OOR 4.13%, fee yield ~0.50%/day, realized PnL ~$3.33. Refuted as default momentum shape on this book: positions did not stay active enough to earn. Prefer mean_reversion_dip_lp or two_sided trials when dip/stabilization evidence exists; do not stack more one-sided USDC momentum adds.
 
 ## mean_reversion_dip_lp
 
@@ -86,6 +89,8 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Current learned note**
 - Do not reject solely because price is down. Explicitly classify whether the weakness is controlled/stabilizing or still avoid.
+
+**Outcome evidence (scorecard 2026-07-03):** n=1 open (`3sjcH7YW…`), avg active-at-bin 97.87%, econ-OOR 2.13%, fee yield ~0.78%/day on ~$111 deployed — best active-time evidence in book so far; now formally OOR below range after rally. Grade management (close when pending clears) separately from entry thesis quality.
 
 
 ## two_sided_spot_lp
