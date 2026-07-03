@@ -1,23 +1,23 @@
 {
  "by_side": {
   "one_sided_usdc": {
-   "avg_active_time_pct": 36.42,
-   "avg_econ_oor_time_pct": 20.96,
-   "avg_fee_yield_pct_per_day": 0.9444,
+   "avg_active_time_pct": 36.32,
+   "avg_econ_oor_time_pct": 21.06,
+   "avg_fee_yield_pct_per_day": 0.9445,
    "closed": 5,
    "deployed_usd": 1374.9,
-   "fees_observed_usd": 23.76,
+   "fees_observed_usd": 23.83,
    "n": 7,
    "open": 2,
    "realized_pnl_estimate_usd": 4.98
   },
   "two_sided": {
-   "avg_active_time_pct": 28.15,
-   "avg_econ_oor_time_pct": 22.72,
-   "avg_fee_yield_pct_per_day": 0.738,
+   "avg_active_time_pct": 28.06,
+   "avg_econ_oor_time_pct": 22.82,
+   "avg_fee_yield_pct_per_day": 0.7381,
    "closed": 10,
    "deployed_usd": 2769.53,
-   "fees_observed_usd": 42.51,
+   "fees_observed_usd": 42.6,
    "n": 14,
    "open": 4,
    "realized_pnl_estimate_usd": 19.18
@@ -25,23 +25,23 @@
  },
  "by_strategy": {
   "low_criteria_probe_lp": {
-   "avg_active_time_pct": 39.26,
-   "avg_econ_oor_time_pct": 31.08,
-   "avg_fee_yield_pct_per_day": 0.8628,
+   "avg_active_time_pct": 39.15,
+   "avg_econ_oor_time_pct": 31.2,
+   "avg_fee_yield_pct_per_day": 0.863,
    "closed": 9,
    "deployed_usd": 2753.56,
-   "fees_observed_usd": 42.84,
+   "fees_observed_usd": 42.99,
    "n": 14,
    "open": 5,
    "realized_pnl_estimate_usd": 3.17
   },
   "mean_reversion_dip_lp": {
-   "avg_active_time_pct": 99.4,
-   "avg_econ_oor_time_pct": 0.6,
-   "avg_fee_yield_pct_per_day": 0.7832,
+   "avg_active_time_pct": 98.93,
+   "avg_econ_oor_time_pct": 1.07,
+   "avg_fee_yield_pct_per_day": 0.7833,
    "closed": 0,
    "deployed_usd": 110.99,
-   "fees_observed_usd": 2.54,
+   "fees_observed_usd": 2.55,
    "n": 1,
    "open": 1,
    "realized_pnl_estimate_usd": null
@@ -86,11 +86,11 @@
  },
  "equity_points": 198,
  "evidence_notes": [
-  "one_sided_usdc: n=7, avg active-at-bin time 36.42%, avg econ-OOR time 20.96%, avg fee yield 0.9444%/day.",
-  "two_sided: n=14, avg active-at-bin time 28.15%, avg econ-OOR time 22.72%, avg fee yield 0.738%/day.",
+  "one_sided_usdc: n=7, avg active-at-bin time 36.32%, avg econ-OOR time 21.06%, avg fee yield 0.9445%/day.",
+  "two_sided: n=14, avg active-at-bin time 28.06%, avg econ-OOR time 22.82%, avg fee yield 0.7381%/day.",
   "Equity: $1179.1351 vs hold-USDC $1119.1282 (pnl 60.0069) and vs 50/50 $1169.7865 (pnl 9.3486)."
  ],
- "generated_at_ms": 1783076530221,
+ "generated_at_ms": 1783077457627,
  "how_to_use": "Read this before entry/rebalance decisions and in every reflection. Notes are evidence, not rules. Grade closed positions against their entry thesis; update strategy cards when a note repeats across reflections.",
  "positions_total": 21
 }

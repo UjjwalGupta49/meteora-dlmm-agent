@@ -49,3 +49,7 @@
 - Wake policy retuned after replay (80.7% -> 31.2% wake rate): fee_velocity ratio 1.05->1.75, volume ratio 1.05->1.5, cooldown 300s->3600s. Transitions (new OOR, new pending, close, emergency) remain exempt and wake immediately. Watcher now skips LLM triggers while all Codex accounts are exhausted (logged as trigger_suppressed_quota_exhausted).
 - Feature lab now requires machine-checkable predicates (research/SCHEMAS.md); prior 3 promoted features were demoted as placebo-scored. Telegram alerts scaffolded in scripts/notify.py (needs TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in /root/.hermes/.env).
 - Equity through 2026-07-03: $1,178.75 total, +$59.62 vs hold-USDC, +$20.24 vs 50/50 since Jun 25.
+
+## Model routing (2026-07-03 operator update)
+- Role-based routing: trader/lab/research profiles run xai grok-4.20-0309-reasoning (reasoning_effort high) with openai-codex gpt-5.5 as automatic fallback; reflection runs gpt-5.5 with grok fallback. Rationale: high-frequency gate-bounded operator work goes to the cheap model; the low-frequency teacher (reflection: grading, policy edits, strategy-card changes) gets the strong model and audits the operator after the fact.
+- Hermes fallback chains trigger per-turn on 429/5xx, so either provider outage degrades gracefully instead of stopping trading. Watcher quota guard now suppresses triggers only when ALL providers are exhausted.
