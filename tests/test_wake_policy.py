@@ -4,6 +4,12 @@ from pathlib import Path
 import importlib
 import scripts.market_watch as mw
 class WakePolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.old=mw.ROOT; self.td=tempfile.TemporaryDirectory(); mw.ROOT=Path(self.td.name)
+        (mw.ROOT/'state').mkdir()
+        (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+    def tearDown(self):
+        mw.ROOT=self.old; self.td.cleanup()
     def make_packet(self):
         return {'sources': {'binance': {'ok': True, 'data': {}}, 'jupiter': {'ok': True, 'data': {}}, 'meteora': {'ok': True, 'data': []}}, 'derived': {'market': {'price_returns_bps': {'5m': 100}, 'volume_growth_ratio': 1.0}, 'price_source_disagreement_bps': 1}}
     def test_material_price_wakes(self):
