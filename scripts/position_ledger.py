@@ -23,13 +23,14 @@ def read_jsonl(path: Path, limit: int | None = None):
     if not path.exists():
         return []
     rows = []
-    for line in path.read_text().splitlines():
-        if not line.strip():
-            continue
-        try:
-            rows.append(json.loads(line))
-        except Exception:
-            continue
+    with path.open() as f:  # stream: avoid loading the whole file into memory
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                continue
     return rows[-limit:] if limit else rows
 
 
@@ -113,26 +114,16 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                 rec['fees_observed_usd'] += delta
             rec['_prev_claimable'] = claimable
 
-    # Join execution events by position pubkey; harvest executor-recorded
-    # attribution (strategyId/prediction) which outranks decision-time joins.
+    # Join execution events by position pubkey.
     exec_counts: dict[str, dict] = {}
-    exec_attribution: dict[str, dict] = {}
     for e in read_jsonl(executions_path):
         result = e.get('result') if isinstance(e.get('result'), dict) else {}
-        intent = e.get('intent') if isinstance(e.get('intent'), dict) else {}
-        record = e.get('record') if isinstance(e.get('record'), dict) else {}
-        rec_intent = record.get('intent') if isinstance(record.get('intent'), dict) else {}
-        pos_key = result.get('position') or intent.get('position') or record.get('position')
+        pos_key = result.get('position') or (e.get('intent') or {}).get('position') if isinstance(e.get('intent'), dict) else result.get('position')
         if not pos_key:
             continue
-        action = e.get('action') or result.get('action') or record.get('action') or 'unknown'
+        action = e.get('action') or result.get('action') or 'unknown'
         c = exec_counts.setdefault(pos_key, {})
         c[action] = c.get(action, 0) + 1
-        for src in (intent, rec_intent, result):
-            if src.get('strategyId'):
-                exec_attribution.setdefault(pos_key, {})['strategy_id'] = src['strategyId']
-            if src.get('prediction'):
-                exec_attribution.setdefault(pos_key, {})['prediction'] = src['prediction']
 
     # Best-effort strategy join: nearest enter-ish decision within 30 min of entry.
     decisions = read_jsonl(decisions_path)
@@ -166,10 +157,7 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                 strategy_id = d.get('strategy_id') or (d.get('thesis_classification') if isinstance(d.get('thesis_classification'), str) else None)
                 if strategy_id:
                     break
-        attribution = exec_attribution.get(key) or {}
-        rec['strategy_id'] = attribution.get('strategy_id') or strategy_id
-        if attribution.get('prediction'):
-            rec['prediction'] = attribution['prediction']
+        rec['strategy_id'] = strategy_id
         ledger.append(rec)
 
     ledger.sort(key=lambda r: r['first_seen_ms'])

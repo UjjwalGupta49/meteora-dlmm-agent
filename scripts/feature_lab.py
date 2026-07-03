@@ -64,15 +64,16 @@ def read_jsonl(path):
     rows = []
     if not p.exists():
         return rows
-    for line in p.read_text().splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except Exception:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
+    with p.open() as f:  # stream: this file can be tens of MB
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
     return rows
 
 

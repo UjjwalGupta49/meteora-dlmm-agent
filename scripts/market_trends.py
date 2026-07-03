@@ -29,7 +29,8 @@ def read_snapshots(path: Path):
     rows = []
     if not path.exists():
         return rows
-    for line in path.read_text().splitlines():
+    lines = path.open()
+    for line in lines:
         if not line.strip():
             continue
         try:
