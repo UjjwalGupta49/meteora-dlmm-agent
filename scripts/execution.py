@@ -289,12 +289,45 @@ def rpc_signature_status(signature):
     return (values.get("result", {}).get("value") or [None])[0]
 
 
+def transaction_fee_lamports(signature):
+    try:
+        values = rpc_call("getTransaction", [signature, {"maxSupportedTransactionVersion": 0, "encoding": "json"}])
+        fee = ((values.get("result") or {}).get("meta") or {}).get("fee")
+        if isinstance(fee, bool) or fee is None:
+            return None
+        return int(fee)
+    except Exception:
+        return None
+
+
 def archive_record(record, event="pending_terminal"):
     append_jsonl(Path("logs/executions.jsonl"), {"event": event, "record": record})
 
 
 def confirmed_signature_count(record):
     return sum(1 for item in record.get("signatures", []) if item.get("status") == "confirmed")
+
+
+def record_signature_entries(record):
+    for item in record.get("signatures", []) or []:
+        yield item
+    for step in (record.get("step_history") or {}).values():
+        for item in step.get("signatures", []) or []:
+            yield item
+
+
+def refresh_total_fee_lamports(record):
+    total = 0
+    found = False
+    for item in record_signature_entries(record):
+        fee = item.get("fee_lamports")
+        if isinstance(fee, bool) or not isinstance(fee, int):
+            continue
+        total += fee
+        found = True
+    if found:
+        record["total_fee_lamports"] = total
+    return total if found else None
 
 
 def reconcile_pending():
@@ -313,6 +346,11 @@ def reconcile_pending():
                 item["status"] = "failed"
             elif status and status.get("confirmationStatus") in ("confirmed", "finalized"):
                 item["status"] = "confirmed"
+                if "fee_lamports" not in item:
+                    try:
+                        item["fee_lamports"] = transaction_fee_lamports(signature)
+                    except Exception:
+                        item["fee_lamports"] = None
             elif status is None:
                 # searchTransactionHistory=True and still not found: the chain
                 # has no trace of this signature.
@@ -373,6 +411,7 @@ def reconcile_pending():
             else:
                 record["status"] = "partial" if confirmed else "unknown"
                 record["next_index"] = len(signatures)
+        refresh_total_fee_lamports(record)
 
         sync_invalidation_registry_from_record(record)
         if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
@@ -601,6 +640,59 @@ def update_intent(intent_id, **patch):
     raise RuntimeError("intent_not_found")
 
 
+def confirmed_result_signatures(result):
+    confirmed = []
+    statuses = result.get("signatureStatuses") or []
+    for index, signature in enumerate(result.get("signatures") or []):
+        status = statuses[index] if index < len(statuses) else None
+        if signature and (status == "confirmed" or result.get("confirmed")):
+            confirmed.append(signature)
+    signature = result.get("signature")
+    if signature and result.get("confirmed"):
+        confirmed.append(signature)
+    return list(dict.fromkeys(confirmed))
+
+
+def fees_for_confirmed_result(intent_id, signatures):
+    if not signatures:
+        return None
+    fees = {}
+    target = set(signatures)
+    changed = False
+    if intent_id:
+        try:
+            rows = pending()
+            for index, record in enumerate(rows):
+                if record.get("idempotency_key") != intent_id:
+                    continue
+                for item in record_signature_entries(record):
+                    signature = item.get("signature")
+                    if signature not in target or item.get("status") != "confirmed":
+                        continue
+                    if "fee_lamports" not in item:
+                        item["fee_lamports"] = transaction_fee_lamports(signature)
+                        changed = True
+                    fees[signature] = item.get("fee_lamports")
+                refresh_total_fee_lamports(record)
+                rows[index] = record
+                if changed:
+                    save_pending(rows)
+                break
+        except Exception:
+            pass
+    for signature in signatures:
+        if signature not in fees:
+            fees[signature] = transaction_fee_lamports(signature)
+    total = 0
+    found = False
+    for fee in fees.values():
+        if isinstance(fee, bool) or not isinstance(fee, int):
+            continue
+        total += fee
+        found = True
+    return total if found else None
+
+
 def run_helper(mode, payload):
     process = subprocess.run(
         ["node", str(ROOT / "scripts/execution_helper.cjs"), mode],
@@ -622,6 +714,8 @@ def run_helper(mode, payload):
 
 def record_result(action, result, payload):
     safe_result = {key: value for key, value in result.items() if key not in ("signedTransaction", "transaction")}
+    confirmed_signatures = confirmed_result_signatures(result)
+    fee_lamports = fees_for_confirmed_result(payload.get("intentId"), confirmed_signatures)
     append_jsonl(
         Path("logs/executions.jsonl"),
         {
@@ -631,6 +725,7 @@ def record_result(action, result, payload):
             "submitted": bool(result.get("submitted")),
             "confirmed": bool(result.get("confirmed")),
             "intent_id": payload.get("intentId"),
+            "fee_lamports": fee_lamports,
         },
     )
 
