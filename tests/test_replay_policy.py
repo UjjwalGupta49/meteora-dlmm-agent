@@ -20,7 +20,10 @@ class ReplayPolicyTests(unittest.TestCase):
             self.assertEqual(out['proposed_policy_result']['wakes'],1)
     def test_replay_models_stable_cooldown(self):
         rows=[]
-        for ts,bps in [(1_000_000,100),(1_300_000,200)]:
+        # Same magnitude tier on both snapshots (both < 3x threshold): the repeat
+        # must be cooled. Tier escalation breaking through is covered by
+        # tests/test_wake_escalation.py.
+        for ts,bps in [(1_000_000,100),(1_300_000,110)]:
             rows.append({'packet':{'ts_ms':ts,'sources':{},'derived':{'market':{'price_returns_bps':{'5m':bps},'volume_growth_ratio':0,'volume_usd_5m':0},'positions':[]}}})
         policy={'schema_version':1,'cooldown_seconds':1800,'enabled_conditions':['material_price_move'],'material_price_move_bps_5m':60}
         result=__import__('scripts.replay_wake_policy',fromlist=['eval_policy']).eval_policy(rows,policy,{'max_data_age_seconds':180})
