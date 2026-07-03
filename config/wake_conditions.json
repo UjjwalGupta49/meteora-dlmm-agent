@@ -20,11 +20,11 @@
     "active_portfolio_review",
     "idle_wallet_capital"
   ],
-  "idle_wallet_min_usd": 100,
-  "idle_wallet_review_interval_seconds": 3600,
-  "fee_velocity_growth_ratio": 1.75,
+  "fee_velocity_growth_ratio": 3.0,
   "flat_entry_review_interval_seconds": 300,
   "flat_entry_review_wakes": true,
+  "idle_wallet_min_usd": 100,
+  "idle_wallet_review_interval_seconds": 3600,
   "material_price_move_bps_15m": 40,
   "material_price_move_bps_5m": 20,
   "pending_tx_wakes": true,
@@ -34,6 +34,6 @@
   "source_disagreement_wakes": true,
   "stale_data_wakes": true,
   "strategy_recommendation_wakes": true,
-  "volume_growth_ratio": 1.5,
+  "volume_growth_ratio": 2.0,
   "volume_min_usd_5m": 10000
 }
