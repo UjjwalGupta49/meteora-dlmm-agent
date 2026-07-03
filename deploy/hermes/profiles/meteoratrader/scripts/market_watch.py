@@ -95,8 +95,12 @@ def refresh_learning_artifacts() -> None:
         ['python3', 'scripts/equity_mark.py'],
         ['python3', 'scripts/strategy_scorecard.py'],
     ]
+    heavy = []
     if _stale(ROOT / 'history' / 'position_ledger.jsonl', HEAVY_REFRESH_INTERVAL_S):
-        cmds.insert(0, ['python3', 'scripts/position_ledger.py'])
+        heavy.append(['python3', 'scripts/position_ledger.py'])
+    if _stale(ROOT / 'history' / 'prediction_grades.jsonl', HEAVY_REFRESH_INTERVAL_S):
+        heavy.append(['python3', 'scripts/grade_predictions.py'])
+    cmds = heavy + cmds
     if _stale(ROOT / 'research' / 'market_trends.json', HEAVY_REFRESH_INTERVAL_S):
         cmds.append(['python3', 'scripts/market_trends.py'])
     for cmd in cmds:
