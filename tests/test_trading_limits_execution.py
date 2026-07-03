@@ -71,4 +71,43 @@ class ExecutionLimitTests(unittest.TestCase):
             result = ex.execute_with_intent('dlmm', 'close', payload, None)
         self.assertEqual(result['warnings'], [warning])
         record.assert_called_once_with('close', result, payload)
+    def test_invalidation_registry_created_on_confirmed_enter(self):
+        payload = {
+            'intentId': 'intent-enter-1',
+            'pool': 'P',
+            'strategyId': 'two_sided_spot_lp',
+            'prediction': 'position fee velocity >= $0.5/h within 6h else close',
+            'invalidationTrigger': 'economically_out_of_range for more than 2 hours',
+        }
+        helper_result = {'ok': True, 'action': 'enter', 'submitted': True, 'confirmed': True, 'newPosition': 'NEWPOS'}
+        pending_row = {
+            'idempotency_key': 'intent-enter-1',
+            'action': 'enter',
+            'pool': 'P',
+            'status': 'confirmed',
+            'new_position': 'NEWPOS',
+            'intent': payload,
+        }
+        with mock.patch.object(ex, 'run_helper', return_value=helper_result), mock.patch.object(ex, 'record_result'), mock.patch.object(ex, 'archive_terminal_intent'), mock.patch.object(ex, 'pending', return_value=[pending_row]):
+            ex.execute_with_intent('dlmm', 'enter', payload, 'intent-enter-1')
+        reg = ex.load_invalidation_registry()
+        self.assertIn('NEWPOS', reg)
+        self.assertEqual(reg['NEWPOS']['pool'], 'P')
+        self.assertEqual(reg['NEWPOS']['strategy_id'], 'two_sided_spot_lp')
+        self.assertEqual(reg['NEWPOS']['invalidation_trigger'], 'economically_out_of_range for more than 2 hours')
+    def test_invalidation_registry_removed_on_confirmed_close(self):
+        ex.save_invalidation_registry({'OLDPOS': {'pool': 'P', 'strategy_id': 's', 'prediction': 'p', 'invalidation_trigger': 't', 'max_econ_oor_hours': 2.0}})
+        payload = {'intentId': 'intent-close-1', 'pool': 'P', 'position': 'OLDPOS'}
+        helper_result = {'ok': True, 'action': 'close', 'submitted': True, 'confirmed': True}
+        pending_row = {
+            'idempotency_key': 'intent-close-1',
+            'action': 'close',
+            'pool': 'P',
+            'position': 'OLDPOS',
+            'status': 'confirmed',
+            'intent': payload,
+        }
+        with mock.patch.object(ex, 'run_helper', return_value=helper_result), mock.patch.object(ex, 'record_result'), mock.patch.object(ex, 'archive_terminal_intent'), mock.patch.object(ex, 'pending', return_value=[pending_row]):
+            ex.execute_with_intent('dlmm', 'close', payload, 'intent-close-1')
+        self.assertNotIn('OLDPOS', ex.load_invalidation_registry())
 if __name__=='__main__': unittest.main()

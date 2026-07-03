@@ -20,7 +20,8 @@ UNIVERSE=f'Meteora {PAIR}'
 DEFAULT_POOLS=['ANCx141SujgVdbKz9NTEH8F38qWsnyyXsVju64aU3qLB','6F4rVnmVc1A2QDqpHn5cpQZfXugapFbGZTXEyaakpvVQ','F2BstVuVWqBntH439tz7UXRHDwfCUFsrDzniZ2qjKLRT','DXfnX2oCJAcfBC8A7MB1UamcrT9eeERxWP2RduHkrbN','4vQaxcqAyJFcHXZg8o8XhmibJAwSW3CWDgfuRJUoE7wr']
 FORBIDDEN_ENV={'SOLANA_PRIVATE_KEY_BS58','SOLANA_PRIVATE_KEY_BS64','PRIVATE_KEY','WALLET_PRIVATE_KEY','JUPITER_API_KEY'}
 PUBLIC_ENV_ALLOWLIST={'SOLANA_PUBLIC_KEY','SOLANA_RPC_URL'}
-IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','strategy_recommendation'}
+IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','strategy_recommendation','invalidation_breach'}
+DEFAULT_MAX_ECON_OOR_HOURS=2.0
 
 def safe_error(value):
     return re.sub(r"https?://[^\s'\"/]+(?:/[^\s'\"]*)?", '[redacted-url]', str(value))
@@ -396,6 +397,32 @@ def magnitude_severity(value, threshold, base='medium'):
         pass
     return base
 
+def track_invalidation_breaches(positions, now_ms):
+    registry=load_json(Path('state/invalidation_registry.json'), {})
+    changed=False; reasons=[]; active={p.get('position'): p for p in (positions or []) if p.get('position')}
+    for pos_addr, pos in active.items():
+        entry=registry.get(pos_addr)
+        if entry is None:
+            entry={}; registry[pos_addr]=entry; changed=True
+        max_hours=float(entry.get('max_econ_oor_hours') or DEFAULT_MAX_ECON_OOR_HOURS)
+        if pos.get('economically_out_of_range'):
+            if not entry.get('econ_oor_since_ms'):
+                entry['econ_oor_since_ms']=now_ms; changed=True
+            hours=(now_ms-int(entry['econ_oor_since_ms']))/3600000.0
+            if hours >= max_hours:
+                newly_breached=not entry.get('breached_ms')
+                if newly_breached:
+                    entry['breached_ms']=now_ms; changed=True
+                reasons.append({'code':'invalidation_breach','position':pos_addr,'pool':pos.get('pool'),'hours_breached':round(hours,2),'severity':'high','cooldown_exempt':newly_breached})
+        elif entry.get('econ_oor_since_ms') is not None:
+            del entry['econ_oor_since_ms']; changed=True
+            if entry.get('breached_ms') is not None:
+                del entry['breached_ms']; changed=True
+    return reasons, registry if changed else None
+
+def persist_invalidation_registry(registry):
+    if registry is not None: write_json(Path('state/invalidation_registry.json'), registry)
+
 def raw_reasons(packet, policy, limits, now=None, external_state=True):
     reasons=[]; enabled=set(policy.get('enabled_conditions',[])); d=packet.get('derived') or {}
     if external_state and (ROOT/limits.get('emergency_stop_path','state/emergency_stop')).exists() and 'emergency_stop' in enabled: reasons.append({'code':'emergency_stop','severity':'critical','cooldown_exempt':True})
@@ -482,11 +509,15 @@ def persist_cooldown_state(state):
     if state is not None: write_json(Path('state/wake_cooldowns.json'), state)
 
 def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
-    now=now_ms(); reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
+    now=now_ms(); registry_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
+    if external_state and 'invalidation_breach' in set(policy.get('enabled_conditions') or []):
+        breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now)
+        reasons.extend(breach_reasons)
     if apply_cd: reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now)
     d=packet.get('derived') or {}; m=d.get('market') or {}
     wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
     if cooldown_state is not None: wake['_cooldown_state']=cooldown_state
+    if registry_state is not None: wake['_invalidation_registry_state']=registry_state
     return wake
 
 def collect_once():
@@ -502,7 +533,7 @@ def collect_once():
         write_json(Path('state/open_positions.json'), packet['derived'].get('positions') or []); write_json(Path('state/position_sync_status.json'), {'status':'synced','ts_ms':packet['ts_ms'],'count':len(packet['derived'].get('positions') or [])})
     else:
         write_json(Path('state/position_sync_status.json'), {'status':'unknown_block_exposure_increase','ts_ms':packet['ts_ms'],'reason':sources['meteora'].get('error') or sources['rpc_wallet_public'].get('error') or packet['derived'].get('pair_errors')})
-    wake=evaluate(packet, policy, limits); cooldown_state=wake.pop('_cooldown_state', None); write_json(Path('state/latest_market_packet.json'), packet); write_json(Path('state/latest_wake_evaluation.json'), wake); append_jsonl(Path('history/market_snapshots.jsonl'), {'packet':packet,'wake':wake}); persist_cooldown_state(cooldown_state); mark_close_events_seen(packet['derived'].get('close_event_ids') or []); return packet,wake
+    wake=evaluate(packet, policy, limits); cooldown_state=wake.pop('_cooldown_state', None); invalidation_registry_state=wake.pop('_invalidation_registry_state', None); write_json(Path('state/latest_market_packet.json'), packet); write_json(Path('state/latest_wake_evaluation.json'), wake); append_jsonl(Path('history/market_snapshots.jsonl'), {'packet':packet,'wake':wake}); persist_cooldown_state(cooldown_state); persist_invalidation_registry(invalidation_registry_state); mark_close_events_seen(packet['derived'].get('close_event_ids') or []); return packet,wake
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('--once',action='store_true'); ap.add_argument('--print-summary',action='store_true'); args=ap.parse_args(); packet,wake=collect_once()

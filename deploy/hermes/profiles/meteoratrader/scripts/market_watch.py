@@ -113,6 +113,27 @@ def refresh_learning_artifacts() -> None:
             append_trigger_log({'event': 'learning_refresh_failed', 'cmd': cmd[1], 'error': type(exc).__name__})
 
 
+def decision_acted_on_position(position: str, since_ms: int) -> bool:
+    try:
+        lines = (ROOT / 'logs' / 'decisions.jsonl').read_text().splitlines()
+    except Exception:
+        return False
+    for line in reversed(lines[-100:]):
+        try:
+            row = json.loads(line)
+        except Exception:
+            continue
+        ts = row.get('ts_ms')
+        if not isinstance(ts, int) or ts < since_ms:
+            continue
+        if row.get('position') == position and row.get('action') in ('close', 'rebalance', 'claim_fees'):
+            return True
+        execution = row.get('execution_status') or {}
+        if execution.get('position') == position and row.get('action') in ('close', 'rebalance'):
+            return True
+    return False
+
+
 def health_alerts() -> None:
     now = int(time.time() * 1000)
     try:
@@ -173,6 +194,28 @@ def health_alerts() -> None:
                    'artifacts_stale', 6 * 3600)
     except Exception:
         pass
+    try:
+        registry = json.loads((ROOT / 'state' / 'invalidation_registry.json').read_text())
+    except Exception:
+        registry = {}
+    pos_values = {p.get('position'): float(p.get('value_usd') or 0) for p in positions if p.get('position')}
+    for pos_addr, entry in registry.items():
+        since = entry.get('econ_oor_since_ms')
+        if not isinstance(since, int):
+            continue
+        max_hours = float(entry.get('max_econ_oor_hours') or 2.0)
+        hours = (now - since) / 3600000.0
+        if hours < 3 * max_hours:
+            continue
+        if decision_acted_on_position(pos_addr, since):
+            continue
+        idle = pos_values.get(pos_addr, 0.0)
+        notify(
+            'invalidation_unactioned',
+            f'Position {pos_addr[:8]}… economically OOR {hours:.1f}h (>={3 * max_hours:.1f}h) without close/rebalance; ~${idle:.0f} idle.',
+            f'invalidation_unactioned:{pos_addr}',
+            6 * 3600,
+        )
     # Surface newly auto-resolved items: FYI for the human, never a trading pause.
     try:
         queue_path = ROOT / 'state' / 'attention_queue.jsonl'

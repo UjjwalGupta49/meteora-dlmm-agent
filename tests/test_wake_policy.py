@@ -1,5 +1,6 @@
 
 import unittest, tempfile, json, os, shutil
+from unittest import mock
 from pathlib import Path
 import importlib
 import scripts.market_watch as mw
@@ -18,6 +19,103 @@ class WakePolicyTests(unittest.TestCase):
     def test_false_without_conditions(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':[], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180})
         self.assertFalse(ev['wakeAgent'])
+    def test_invalidation_breach_before_threshold(self):
+        with tempfile.TemporaryDirectory() as td:
+            old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+            now=1_700_000_000_000
+            (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps({'POS1': {'max_econ_oor_hours': 2.0, 'econ_oor_since_ms': now - 3600000}}))
+            pkt={'derived': {'positions': [{'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': True}]}}
+            pol={'enabled_conditions': ['invalidation_breach'], 'cooldown_seconds': 0, 'schema_version': 1}
+            try:
+                with mock.patch.object(mw, 'now_ms', return_value=now):
+                    ev=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                self.assertFalse(any(r.get('code') == 'invalidation_breach' for r in ev['reasons']))
+            finally:
+                mw.ROOT=old
+    def test_invalidation_breach_after_threshold(self):
+        with tempfile.TemporaryDirectory() as td:
+            old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+            now=1_700_000_000_000
+            (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps({'POS1': {'max_econ_oor_hours': 2.0, 'econ_oor_since_ms': now - 3 * 3600000}}))
+            pkt={'derived': {'positions': [{'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': True}]}}
+            pol={'enabled_conditions': ['invalidation_breach'], 'cooldown_seconds': 0, 'schema_version': 1}
+            try:
+                with mock.patch.object(mw, 'now_ms', return_value=now):
+                    ev=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                breach=[r for r in ev['reasons'] if r.get('code') == 'invalidation_breach']
+                self.assertEqual(len(breach), 1)
+                self.assertEqual(breach[0]['position'], 'POS1')
+                self.assertGreaterEqual(breach[0]['hours_breached'], 2.0)
+                self.assertEqual(breach[0]['severity'], 'high')
+                self.assertTrue(breach[0]['cooldown_exempt'])
+            finally:
+                mw.ROOT=old
+    def test_invalidation_breach_first_crossing_bypasses_cooldown(self):
+        with tempfile.TemporaryDirectory() as td:
+            old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+            now=1_700_000_000_000
+            (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps({'POS1': {'max_econ_oor_hours': 2.0, 'econ_oor_since_ms': now - 3 * 3600000}}))
+            fp=mw.fingerprint({'code': 'invalidation_breach', 'position': 'POS1', 'pool': 'P1', 'severity': 'high'})
+            (mw.ROOT/'state/wake_cooldowns.json').write_text(json.dumps({fp: now}))
+            pkt={'derived': {'positions': [{'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': True}]}}
+            pol={'enabled_conditions': ['invalidation_breach'], 'cooldown_seconds': 3600, 'schema_version': 1}
+            try:
+                with mock.patch.object(mw, 'now_ms', return_value=now):
+                    ev=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                self.assertTrue(ev['wakeAgent'])
+                breach=[r for r in ev['reasons'] if r.get('code') == 'invalidation_breach']
+                self.assertEqual(len(breach), 1)
+                self.assertTrue(breach[0]['cooldown_exempt'])
+            finally:
+                mw.ROOT=old
+    def test_invalidation_breach_persistent_cooled_after_onset(self):
+        with tempfile.TemporaryDirectory() as td:
+            old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+            now=1_700_000_000_000
+            (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps({'POS1': {'max_econ_oor_hours': 2.0, 'econ_oor_since_ms': now - 3 * 3600000}}))
+            pkt={'derived': {'positions': [{'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': True}]}}
+            pol={'enabled_conditions': ['invalidation_breach'], 'cooldown_seconds': 3600, 'schema_version': 1}
+            try:
+                with mock.patch.object(mw, 'now_ms', return_value=now):
+                    first=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                breach=[r for r in first['reasons'] if r.get('code') == 'invalidation_breach'][0]
+                fp=mw.fingerprint(breach)
+                mw.persist_invalidation_registry(first.pop('_invalidation_registry_state', None))
+                mw.persist_cooldown_state(first.pop('_cooldown_state'))
+                with mock.patch.object(mw, 'now_ms', return_value=now + 300000):
+                    second=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                self.assertFalse(second['wakeAgent'])
+                self.assertEqual(second['suppressed_by_cooldown'][0]['code'], 'invalidation_breach')
+                with mock.patch.object(mw, 'now_ms', return_value=now + 3600001):
+                    third=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                self.assertTrue(third['wakeAgent'])
+                third_breach=[r for r in third['reasons'] if r.get('code') == 'invalidation_breach'][0]
+                self.assertFalse(third_breach['cooldown_exempt'])
+                self.assertEqual(mw.fingerprint(third_breach), fp)
+            finally:
+                mw.ROOT=old
+    def test_invalidation_breach_cleared_when_back_in_range(self):
+        with tempfile.TemporaryDirectory() as td:
+            old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+            now=1_700_000_000_000
+            (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps({'POS1': {'max_econ_oor_hours': 2.0, 'econ_oor_since_ms': now - 3 * 3600000, 'breached_ms': now - 3600000}}))
+            pkt={'derived': {'positions': [{'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': False}]}}
+            pol={'enabled_conditions': ['invalidation_breach'], 'cooldown_seconds': 0, 'schema_version': 1}
+            try:
+                with mock.patch.object(mw, 'now_ms', return_value=now):
+                    ev=mw.evaluate(pkt, pol, {'max_data_age_seconds': 180}, external_state=True)
+                mw.persist_invalidation_registry(ev.pop('_invalidation_registry_state', None))
+                self.assertFalse(any(r.get('code') == 'invalidation_breach' for r in ev['reasons']))
+                reg=json.loads((mw.ROOT/'state/invalidation_registry.json').read_text())
+                self.assertNotIn('econ_oor_since_ms', reg['POS1'])
+                self.assertNotIn('breached_ms', reg['POS1'])
+            finally:
+                mw.ROOT=old
     def test_invalid_policy_falls_back(self):
         with tempfile.TemporaryDirectory() as td:
             old=mw.ROOT; mw.ROOT=Path(td)

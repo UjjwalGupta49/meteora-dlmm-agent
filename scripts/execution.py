@@ -50,6 +50,8 @@ ACTIVE_STATUSES = {
 TERMINAL_STATUSES = {"confirmed", "failed", "simulation_failed", "pre_send_failed", "completed", "expired_dropped"}
 PENDING_UNKNOWN_EXPIRY_HOURS_DEFAULT = 6
 MAX_FUTURE_PACKET_MS = 30_000
+DEFAULT_MAX_ECON_OOR_HOURS = 2.0
+DEFAULT_INVALIDATION_TRIGGER = "economically_out_of_range for more than 2 hours"
 REQUIRED_TRADING_LIMITS = {
     "max_usd_per_position": (int, float),
     "emergency_stop_path": str,
@@ -170,6 +172,83 @@ def save_pending(rows):
     path = Path("state/pending_transactions.json")
     write_json(path, rows)
     os.chmod(ROOT / path, 0o600)
+
+
+def load_invalidation_registry():
+    path = ROOT / "state/invalidation_registry.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_invalidation_registry(registry):
+    write_json(Path("state/invalidation_registry.json"), registry)
+
+
+def upsert_invalidation_registry(position, pool, strategy_id, prediction, invalidation_trigger=None, opened_ms=None):
+    if not position:
+        return
+    registry = load_invalidation_registry()
+    prev = dict(registry.get(position) or {})
+    entry = {
+        "pool": pool,
+        "strategy_id": strategy_id,
+        "opened_ms": opened_ms or prev.get("opened_ms") or int(time.time() * 1000),
+        "prediction": prediction,
+        "invalidation_trigger": (invalidation_trigger or "").strip() or DEFAULT_INVALIDATION_TRIGGER,
+        "max_econ_oor_hours": float(prev.get("max_econ_oor_hours") or DEFAULT_MAX_ECON_OOR_HOURS),
+    }
+    if prev.get("econ_oor_since_ms") is not None:
+        entry["econ_oor_since_ms"] = prev["econ_oor_since_ms"]
+    registry[position] = entry
+    save_invalidation_registry(registry)
+
+
+def remove_invalidation_registry(position):
+    if not position:
+        return
+    registry = load_invalidation_registry()
+    if position not in registry:
+        return
+    del registry[position]
+    save_invalidation_registry(registry)
+
+
+def sync_invalidation_registry_from_record(record, result=None):
+    result = result or {}
+    action = record.get("action")
+    status = record.get("status")
+    step = record.get("step")
+    intent = record.get("intent") or {}
+    if action == "enter" and status == "confirmed":
+        position = record.get("new_position") or result.get("newPosition")
+        if position:
+            upsert_invalidation_registry(
+                position,
+                pool=record.get("pool") or intent.get("pool"),
+                strategy_id=intent.get("strategyId"),
+                prediction=intent.get("prediction"),
+                invalidation_trigger=intent.get("invalidationTrigger"),
+            )
+    elif action == "close" and status == "confirmed":
+        remove_invalidation_registry(record.get("position"))
+    elif action == "rebalance" and status == "rebalance_add_ready" and step == "add":
+        remove_invalidation_registry(record.get("position"))
+    elif action == "rebalance" and status == "completed":
+        position = record.get("new_position") or result.get("newPosition")
+        add = intent.get("rebalance_add") or {}
+        if position:
+            upsert_invalidation_registry(
+                position,
+                pool=add.get("pool") or record.get("pool"),
+                strategy_id=add.get("strategyId"),
+                prediction=add.get("prediction"),
+                invalidation_trigger=add.get("invalidationTrigger"),
+            )
 
 
 def execution_lock():
@@ -295,6 +374,7 @@ def reconcile_pending():
                 record["status"] = "partial" if confirmed else "unknown"
                 record["next_index"] = len(signatures)
 
+        sync_invalidation_registry_from_record(record)
         if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
             retained.append(record)
         elif record.get("status") in TERMINAL_STATUSES:
@@ -628,6 +708,8 @@ def add_enter_arguments(parser):
     parser.add_argument("--strategy-id", default="")
     parser.add_argument("--prediction", default="",
                         help="falsifiable expectation this entry is betting on; graded by reflection")
+    parser.add_argument("--invalidation-trigger", default="",
+                        help="explicit invalidation rule recorded for deterministic watcher enforcement")
     parser.add_argument("--pool", required=True)
     parser.add_argument("--total-x-amount", required=True)
     parser.add_argument("--total-y-amount", required=True)
@@ -684,6 +766,10 @@ def execute_with_intent(mode, action, payload, intent_id):
     if payload.get("positionSyncWarning"):
         result.setdefault("warnings", []).append(payload["positionSyncWarning"])
     record_result(action, result, payload)
+    if intent_id:
+        record = next((row for row in pending() if row.get("idempotency_key") == intent_id), None)
+        if record:
+            sync_invalidation_registry_from_record(record, result)
     archive_terminal_intent(intent_id)
     return result
 
@@ -774,6 +860,7 @@ def main():
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps, "submit": bool(args.submit),
                 "strategyId": (args.strategy_id or "").strip() or None,
                 "prediction": (args.prediction or "").strip() or None,
+                "invalidationTrigger": (args.invalidation_trigger or "").strip() or None,
                 "pendingPath": str(ROOT / "state/pending_transactions.json"),
             }
             if attribution_note:
@@ -812,6 +899,7 @@ def main():
                 "pool": args.pool, "totalXAmount": str(total_x), "totalYAmount": str(total_y),
                 "strategyId": (args.strategy_id or "").strip() or None,
                 "prediction": (args.prediction or "").strip() or None,
+                "invalidationTrigger": (args.invalidation_trigger or "").strip() or None,
                 "minBinId": args.min_bin_id, "maxBinId": args.max_bin_id, "binRadius": args.bin_radius,
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps,
             }
