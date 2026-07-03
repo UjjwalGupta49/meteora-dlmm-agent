@@ -20,7 +20,7 @@ UNIVERSE=f'Meteora {PAIR}'
 DEFAULT_POOLS=['ANCx141SujgVdbKz9NTEH8F38qWsnyyXsVju64aU3qLB','6F4rVnmVc1A2QDqpHn5cpQZfXugapFbGZTXEyaakpvVQ','F2BstVuVWqBntH439tz7UXRHDwfCUFsrDzniZ2qjKLRT','DXfnX2oCJAcfBC8A7MB1UamcrT9eeERxWP2RduHkrbN','4vQaxcqAyJFcHXZg8o8XhmibJAwSW3CWDgfuRJUoE7wr']
 FORBIDDEN_ENV={'SOLANA_PRIVATE_KEY_BS58','SOLANA_PRIVATE_KEY_BS64','PRIVATE_KEY','WALLET_PRIVATE_KEY','JUPITER_API_KEY'}
 PUBLIC_ENV_ALLOWLIST={'SOLANA_PUBLIC_KEY','SOLANA_RPC_URL'}
-IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','strategy_recommendation','invalidation_breach'}
+IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','idle_wallet_capital','strategy_recommendation','invalidation_breach'}
 DEFAULT_MAX_ECON_OOR_HOURS=2.0
 PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change')
 COOLDOWN_STATE_TTL_MS=24*60*60*1000
@@ -453,6 +453,11 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
     if 'active_portfolio_review' in enabled and policy.get('active_portfolio_review_wakes', True) and (d.get('positions') or []):
         if sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
             reasons.append({'code':'active_portfolio_review','severity':'low','position_count':len(d.get('positions') or []),'interval_seconds':int(policy.get('active_portfolio_review_interval_seconds',7200) or 7200)})
+    wallet_usdc=(d.get('wallet') or {}).get('usdc_balance')
+    if 'idle_wallet_capital' in enabled and (d.get('positions') or []):
+        min_usd=float(policy.get('idle_wallet_min_usd',100) or 100)
+        if wallet_usdc is not None and float(wallet_usdc) >= min_usd and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+            reasons.append({'code':'idle_wallet_capital','severity':'low','wallet_usdc':round(float(wallet_usdc),2),'interval_seconds':int(policy.get('idle_wallet_review_interval_seconds',3600) or 3600)})
     if 'strategy_recommendation' in enabled and policy.get('strategy_recommendation_wakes', True):
         active_recs=[]
         for rec in read_jsonl(Path('research/trade_recommendations.jsonl')):
@@ -519,6 +524,7 @@ def apply_cooldown(reasons, policy, now_ms_, state):
         cool=default_cool; persistent=r.get('code') in PERSISTENT_CODES
         if r.get('code')=='flat_entry_review': cool=int(policy.get('flat_entry_review_interval_seconds') or 3600)*1000
         elif r.get('code')=='active_portfolio_review': cool=int(policy.get('active_portfolio_review_interval_seconds') or 7200)*1000
+        elif r.get('code')=='idle_wallet_capital': cool=int(policy.get('idle_wallet_review_interval_seconds') or 3600)*1000
         fp=fingerprint(r); fresh=fp not in state; entry=_cooldown_entry(state.get(fp), persistent); last=entry['last_ms']; exempt=r.get('cooldown_exempt') or r.get('severity')=='critical'
         if persistent: cool*=min(2**max(entry['streak'],0), max_mult)
         if exempt or cool==0 or fresh or now_ms_-last>=cool:

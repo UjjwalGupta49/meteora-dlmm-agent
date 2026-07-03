@@ -17,8 +17,11 @@
     "invalidation_breach",
     "flat_entry_review",
     "strategy_recommendation",
-    "active_portfolio_review"
+    "active_portfolio_review",
+    "idle_wallet_capital"
   ],
+  "idle_wallet_min_usd": 100,
+  "idle_wallet_review_interval_seconds": 3600,
   "fee_velocity_growth_ratio": 1.75,
   "flat_entry_review_interval_seconds": 300,
   "flat_entry_review_wakes": true,
