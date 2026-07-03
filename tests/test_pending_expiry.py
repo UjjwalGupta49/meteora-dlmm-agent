@@ -48,6 +48,27 @@ class PendingExpiryTests(unittest.TestCase):
             finally:
                 ex.ROOT = old
 
+    def run_reconcile_rpc(self, record, rpc_call):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir(); (ex.ROOT / 'config').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([record]))
+            (ex.ROOT / 'config/trading_limits.json').write_text(json.dumps({
+                'max_usd_per_position': 250, 'emergency_stop_path': 'state/emergency_stop',
+                'max_data_age_seconds': 180, 'max_source_price_disagreement_bps': 75,
+                'min_sol_fee_reserve': 0.25}))
+            try:
+                with mock.patch.object(ex, 'rpc_call', side_effect=rpc_call):
+                    retained = ex.reconcile_pending()
+                archived = []
+                lp = ex.ROOT / 'logs/executions.jsonl'
+                if lp.exists():
+                    archived = [json.loads(l) for l in lp.read_text().splitlines() if l.strip()]
+                return retained, archived
+            finally:
+                ex.ROOT = old
+
     def test_old_not_found_pending_expires_and_queues_attention(self):
         retained, queue, archived = self.run_reconcile(pending_record(age_hours=12), rpc_status=None)
         self.assertEqual(retained, [], 'dropped record must leave pending')
@@ -65,6 +86,57 @@ class PendingExpiryTests(unittest.TestCase):
             pending_record(age_hours=48), rpc_status={'confirmationStatus': 'processed', 'err': None})
         self.assertEqual(len(retained), 1, 'a signature the chain knows about must never be auto-expired')
         self.assertEqual(queue, [])
+
+    def test_confirmed_signature_records_transaction_fee(self):
+        def rpc(method, _params):
+            if method == 'getSignatureStatuses':
+                return {'result': {'value': [{'confirmationStatus': 'confirmed', 'err': None}]}}
+            if method == 'getTransaction':
+                return {'result': {'meta': {'fee': 5000}}}
+            raise AssertionError(method)
+
+        retained, archived = self.run_reconcile_rpc(pending_record(age_hours=1), rpc)
+        self.assertEqual(retained, [])
+        record = archived[0]['record']
+        self.assertEqual(record['signatures'][0]['fee_lamports'], 5000)
+        self.assertEqual(record['total_fee_lamports'], 5000)
+
+    def test_fee_fetch_failure_does_not_block_reconcile(self):
+        def rpc(method, _params):
+            if method == 'getSignatureStatuses':
+                return {'result': {'value': [{'confirmationStatus': 'confirmed', 'err': None}]}}
+            if method == 'getTransaction':
+                raise RuntimeError('rpc down')
+            raise AssertionError(method)
+
+        retained, archived = self.run_reconcile_rpc(pending_record(age_hours=1), rpc)
+        self.assertEqual(retained, [])
+        record = archived[0]['record']
+        self.assertEqual(record['status'], 'confirmed')
+        self.assertIsNone(record['signatures'][0]['fee_lamports'])
+
+    def test_record_result_logs_confirmed_fee(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([{
+                'idempotency_key': 'k1',
+                'signatures': [{'index': 0, 'signature': 'sig1', 'status': 'confirmed'}],
+            }]))
+            try:
+                with mock.patch.object(ex, 'rpc_call', return_value={'result': {'meta': {'fee': 5000}}}):
+                    ex.record_result(
+                        'close',
+                        {'submitted': True, 'confirmed': True, 'signatures': ['sig1'], 'signatureStatuses': ['confirmed']},
+                        {'intentId': 'k1'},
+                    )
+                event = json.loads((ex.ROOT / 'logs/executions.jsonl').read_text().splitlines()[0])
+                self.assertEqual(event['fee_lamports'], 5000)
+                self.assertNotIn('sol_price_used', event)
+                self.assertNotIn('fee_usd', event)
+            finally:
+                ex.ROOT = old
 
 
 class ManualReviewWakeTests(unittest.TestCase):

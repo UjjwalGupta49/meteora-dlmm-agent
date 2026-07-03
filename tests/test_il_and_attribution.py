@@ -23,6 +23,13 @@ class ILCalculatorTests(unittest.TestCase):
         ns.claimable_usd = 0.05
         self.assertEqual(il.cmd_claim(ns)['verdict'], 'wait')
 
+    def test_claim_measured_cost_overrides_gas_inputs(self):
+        ns = type('A', (), {'claimable_usd': 1.0, 'gas_sol': 0.0002, 'sol_price': 150.0, 'multiple': 5.0,
+                            'measured_cost_usd': 0.1})
+        out = il.cmd_claim(ns)
+        self.assertEqual(out['gas_usd'], 0.1)
+        self.assertEqual(out['threshold_usd'], 0.5)
+
     def test_rebalance_verdicts(self):
         ns = type('A', (), {'position_value': 250.0, 'expected_fee_velocity': 0.5, 'expected_active_hours': 12,
                             'gas_sol': 0.0002, 'sol_price': 150.0, 'tx_count': 2, 'slippage_bps': 10})
@@ -30,6 +37,14 @@ class ILCalculatorTests(unittest.TestCase):
         self.assertEqual(out['verdict'], 'recommend')  # $6 fees vs ~$0.31 cost
         ns.expected_fee_velocity = 0.01
         self.assertEqual(il.cmd_rebalance(ns)['verdict'], 'skip')
+
+    def test_rebalance_measured_cost_overrides_gas_inputs(self):
+        ns = type('A', (), {'position_value': 250.0, 'expected_fee_velocity': 1.0, 'expected_active_hours': 1,
+                            'gas_sol': 0.0002, 'sol_price': 150.0, 'tx_count': 2, 'slippage_bps': 10,
+                            'measured_cost_usd': 0.2})
+        out = il.cmd_rebalance(ns)
+        self.assertEqual(out['cost_breakdown']['gas_usd'], 0.2)
+        self.assertEqual(out['cost_usd'], 0.45)
 
 
 class AttributionTests(unittest.TestCase):
