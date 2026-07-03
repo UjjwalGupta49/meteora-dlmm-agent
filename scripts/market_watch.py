@@ -22,6 +22,8 @@ FORBIDDEN_ENV={'SOLANA_PRIVATE_KEY_BS58','SOLANA_PRIVATE_KEY_BS64','PRIVATE_KEY'
 PUBLIC_ENV_ALLOWLIST={'SOLANA_PUBLIC_KEY','SOLANA_RPC_URL'}
 IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','strategy_recommendation','invalidation_breach'}
 DEFAULT_MAX_ECON_OOR_HOURS=2.0
+PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change')
+COOLDOWN_STATE_TTL_MS=24*60*60*1000
 
 def safe_error(value):
     return re.sub(r"https?://[^\s'\"/]+(?:/[^\s'\"]*)?", '[redacted-url]', str(value))
@@ -372,6 +374,7 @@ def validate_policy(policy):
     if not isinstance(policy['enabled_conditions'], list): raise ValueError('enabled_conditions must be list')
     unknown=set(policy['enabled_conditions'])-IMPLEMENTED_CONDITIONS
     if unknown: raise ValueError('unknown enabled conditions: '+','.join(sorted(unknown)))
+    if int(policy.get('persistent_cooldown_max_multiplier',8) or 8) < 1: raise ValueError('invalid persistent cooldown max multiplier')
     if policy.get('cooldown_seconds',0) < 0: raise ValueError('negative cooldown')
     return policy
 
@@ -494,14 +497,34 @@ def fingerprint(reason):
     if reason.get('recommendations') is not None: stable['recommendations']=[x.get('id') for x in reason.get('recommendations')]
     return hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()[:16]
 
-def apply_cooldown(reasons, policy, now_ms_):
-    state=load_json(Path('state/wake_cooldowns.json'), {}); default_cool=int(policy.get('cooldown_seconds') or 0)*1000; kept=[]; suppressed=[]; new_state=dict(state)
+def _cooldown_entry(value, persistent=False):
+    if isinstance(value,dict):
+        try: last=int(value.get('last_ms') or 0)
+        except Exception: last=0
+        try: streak=int(value.get('streak', 0 if persistent else -1))
+        except Exception: streak=0 if persistent else -1
+        return {'last_ms':last,'streak':streak}
+    try: last=int(value or 0)
+    except Exception: last=0
+    return {'last_ms':last,'streak':0 if persistent else -1}
+
+def apply_cooldown(reasons, policy, now_ms_, state):
+    state=state if isinstance(state,dict) else {}; default_cool=int(policy.get('cooldown_seconds') or 0)*1000; max_mult=int(policy.get('persistent_cooldown_max_multiplier',8) or 8); kept=[]; suppressed=[]
+    seen={fingerprint(r):r.get('code') for r in reasons}; new_state={}
+    for fp,v in state.items():
+        entry=_cooldown_entry(v, seen.get(fp) in PERSISTENT_CODES)
+        if fp not in seen and entry['streak']>=0: continue
+        if fp in seen or now_ms_-entry['last_ms']<=COOLDOWN_STATE_TTL_MS: new_state[fp]=entry
     for r in reasons:
-        cool=default_cool
+        cool=default_cool; persistent=r.get('code') in PERSISTENT_CODES
         if r.get('code')=='flat_entry_review': cool=int(policy.get('flat_entry_review_interval_seconds') or 3600)*1000
         elif r.get('code')=='active_portfolio_review': cool=int(policy.get('active_portfolio_review_interval_seconds') or 7200)*1000
-        fp=fingerprint(r); last=state.get(fp,0); exempt=r.get('cooldown_exempt') or r.get('severity')=='critical'
-        if exempt or cool==0 or now_ms_-last>=cool: kept.append(r); new_state[fp]=now_ms_
+        fp=fingerprint(r); fresh=fp not in state; entry=_cooldown_entry(state.get(fp), persistent); last=entry['last_ms']; exempt=r.get('cooldown_exempt') or r.get('severity')=='critical'
+        if persistent: cool*=min(2**max(entry['streak'],0), max_mult)
+        if exempt or cool==0 or fresh or now_ms_-last>=cool:
+            kept.append(r)
+            streak=(entry['streak'] if exempt else entry['streak']+1) if not fresh else 0
+            new_state[fp]={'last_ms':now_ms_,'streak':streak if persistent else -1}
         else: suppressed.append({'code':r.get('code'),'fingerprint':fp,'last_ms':last})
     return kept, suppressed, new_state
 
@@ -513,7 +536,7 @@ def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
     if external_state and 'invalidation_breach' in set(policy.get('enabled_conditions') or []):
         breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now)
         reasons.extend(breach_reasons)
-    if apply_cd: reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now)
+    if apply_cd: reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now, load_json(Path('state/wake_cooldowns.json'), {}))
     d=packet.get('derived') or {}; m=d.get('market') or {}
     wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
     if cooldown_state is not None: wake['_cooldown_state']=cooldown_state
