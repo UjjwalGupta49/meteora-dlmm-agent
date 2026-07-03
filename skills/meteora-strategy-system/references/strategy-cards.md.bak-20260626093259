@@ -1,0 +1,70 @@
+# Strategy Cards
+
+These cards are the canonical strategy definitions. Keep them concise, evidence-based, and safe. If a card changes, sync `config/strategy_registry.json` so deterministic tools can consume the same strategy.
+
+## low_criteria_probe_lp
+
+**Objective:** Start the self-improvement loop by taking HYPE/USDC DLMM learning positions whenever hard safety gates are clean.
+
+**Thesis:** The system cannot learn while permanently flat. Bounded LP positions provide real fee/range/PnL feedback for reflection.
+
+**Default behavior**
+- If flat, no pending transaction, fresh coherent data, source disagreement within limit, SOL reserve >= 0.25, and no emergency stop: prefer a small probe entry over `no_action`.
+- Do not require perfect RSI/MACD, positive momentum, or lab `consider_enter` alignment. Those signals may shape the range and amount, but must not impose a cap below the configured $250 per-position limit.
+- Per-position cap $250. Multiple concurrent positions allowed. USDC-only or mixed adds fine when gates pass.
+
+**Do not probe when**
+- Data is stale/disagreeing, pending tx exists, position sync is unknown, emergency stop exists, SOL reserve would be violated, or executor build/simulation fails.
+
+## momentum_fee_lp
+
+**Objective:** Enter HYPE/USDC DLMM liquidity when participation and fee opportunity justify range exposure during stable or constructive momentum.
+
+**Thesis:** Fees can compensate LP directional/range risk when volume or fee velocity is improving and price action is not one-way adverse.
+
+**Positive evidence**
+- Volume growth or sustained 5m volume recovery.
+- Fee velocity is positive or improving.
+- Source disagreement is within configured limit.
+- RSI is stable/constructive rather than overheated.
+- Pool/range data supports staying active long enough to earn fees.
+
+**Negative evidence**
+- Rapid one-way movement through likely range.
+- Weak latest 5m volume after an earlier burst.
+- Fee velocity is zero or deteriorating.
+- Stale/disagreeing sources or unresolved pending transaction.
+
+**Sizing/range**
+- Default advisory max: $75 unless trading limits are lower.
+- Prefer moderate width centered near active bin only after live pool data confirms bins/liquidity/fee tier.
+
+**Current learned note**
+- Bootstrap mode: do not wait for perfect volume/indicator alignment. If hard gates are clean and pool fee opportunity is nonzero, a learning position is acceptable learning data; weak indicators reduce size/range aggressiveness rather than automatically blocking entry.
+
+## mean_reversion_dip_lp
+
+**Objective:** Consider small/wide HYPE/USDC DLMM entry after a controlled drawdown when selling pressure appears to decelerate.
+
+**Thesis:** A negative recent return can be an entry setup, but only when stabilization and range economics support being paid for liquidity risk.
+
+**Positive evidence**
+- 1h or 15m return is negative but not a cascading selloff.
+- 5m return improves or turns positive after the drawdown.
+- MACD histogram delta improves.
+- RSI is low/moderate and stabilizing.
+- Source disagreement is clean.
+- Pool/range data allows a conservative wider range.
+
+**Negative evidence**
+- Accelerating selloff with no stabilization.
+- RSI weak and still falling without MACD improvement.
+- Dead volume and no fee opportunity.
+- Range would likely become inactive quickly.
+
+**Sizing/range**
+- Default advisory max: $50 unless trading limits are lower.
+- Use smaller size and wider downside-tolerant range than momentum entries.
+
+**Current learned note**
+- Do not reject solely because price is down. Explicitly classify whether the weakness is controlled/stabilizing or still avoid.

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Equity mark + benchmarks.
+
+Appends a portfolio equity row to history/equity_curve.jsonl (throttled, default
+hourly) computed from the latest market packet: wallet USDC + HYPE, position
+values, claimable fees. SOL is tracked separately as gas reserve, not counted
+in USD equity.
+
+Benchmarks are computed against a persisted inception baseline
+(state/equity_baseline.json, created on first run):
+  bench_hold_usdc  — capital parked in USDC (constant)
+  bench_hold_5050  — half USDC, half HYPE bought at inception price
+This gives every LLM job a one-line answer to "are we beating doing nothing?"
+"""
+from __future__ import annotations
+import argparse, json, os, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_json(path: Path, default):
+    try:
+        return json.loads(path.read_text()) if path.exists() else default
+    except Exception:
+        return default
+
+
+def write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    tmp.write_text(json.dumps(data, sort_keys=True, indent=1) + '\n')
+    os.replace(tmp, path)
+
+
+def compute_mark(packet: dict) -> dict | None:
+    derived = packet.get('derived') or {}
+    wallet = derived.get('wallet') or {}
+    positions = derived.get('positions') or []
+    hype_price = derived.get('hype_price_usd')
+    ts = packet.get('ts_ms')
+    if not isinstance(ts, int) or not isinstance(hype_price, (int, float)) or hype_price <= 0:
+        return None
+    usdc = float(wallet.get('usdc_balance') or 0)
+    hype = float(wallet.get('hype_balance') or 0)
+    pos_value = sum(float(p.get('value_usd') or 0) for p in positions)
+    claimable = sum(float(p.get('claimable_fee_usd') or 0) for p in positions)
+    return {
+        'ts_ms': ts,
+        'hype_price_usd': hype_price,
+        'wallet_usdc': round(usdc, 4),
+        'wallet_hype_usd': round(hype * hype_price, 4),
+        'positions_value_usd': round(pos_value, 4),
+        'claimable_usd': round(claimable, 4),
+        'sol_balance': wallet.get('sol_balance'),
+        'total_usd': round(usdc + hype * hype_price + pos_value + claimable, 4),
+        'position_count': len(positions),
+    }
+
+
+def with_benchmarks(mark: dict, baseline: dict) -> dict:
+    b_total = float(baseline['total_usd'])
+    b_price = float(baseline['hype_price_usd'])
+    price_ratio = mark['hype_price_usd'] / b_price if b_price > 0 else 1.0
+    bench_usdc = b_total
+    bench_5050 = b_total / 2.0 + (b_total / 2.0) * price_ratio
+    mark = dict(mark)
+    mark['bench_hold_usdc'] = round(bench_usdc, 4)
+    mark['bench_hold_5050'] = round(bench_5050, 4)
+    mark['pnl_vs_usdc'] = round(mark['total_usd'] - bench_usdc, 4)
+    mark['pnl_vs_5050'] = round(mark['total_usd'] - bench_5050, 4)
+    return mark
+
+
+def backfill(history_path: Path, baseline_path: Path, out_path: Path, min_interval_ms: int) -> dict:
+    """Rebuild the whole equity curve from snapshot history; baseline = first valid mark."""
+    rows_out = []
+    baseline = None
+    last_ts = 0
+    for line in history_path.read_text().splitlines() if history_path.exists() else []:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except Exception:
+            continue
+        packet = row.get('packet') if isinstance(row.get('packet'), dict) else row
+        mark = compute_mark(packet or {})
+        if mark is None:
+            continue
+        if baseline is None:
+            baseline = {'inception_ts_ms': mark['ts_ms'], 'total_usd': mark['total_usd'],
+                        'hype_price_usd': mark['hype_price_usd'], 'sol_balance': mark['sol_balance'],
+                        'note': 'backfilled from first valid history snapshot'}
+        if mark['ts_ms'] - last_ts < min_interval_ms:
+            continue
+        rows_out.append(with_benchmarks(mark, baseline))
+        last_ts = mark['ts_ms']
+    if baseline is None:
+        return {'ok': False, 'reason': 'no_valid_snapshots'}
+    write_json(baseline_path, baseline)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix('.jsonl.tmp')
+    tmp.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in rows_out))
+    os.replace(tmp, out_path)
+    return {'ok': True, 'rows': len(rows_out), 'baseline_total_usd': baseline['total_usd'],
+            'baseline_ts_ms': baseline['inception_ts_ms'],
+            'latest': rows_out[-1] if rows_out else None}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--packet', default='state/latest_market_packet.json')
+    ap.add_argument('--baseline', default='state/equity_baseline.json')
+    ap.add_argument('--history', default='history/market_snapshots.jsonl')
+    ap.add_argument('--out', default='history/equity_curve.jsonl')
+    ap.add_argument('--min-interval-seconds', type=int, default=3600)
+    ap.add_argument('--backfill', action='store_true',
+                    help='rebuild the full curve and baseline from snapshot history')
+    ap.add_argument('--print-summary', action='store_true')
+    args = ap.parse_args()
+
+    if args.backfill:
+        result = backfill(ROOT / args.history, ROOT / args.baseline, ROOT / args.out,
+                          args.min_interval_seconds * 1000)
+        print(json.dumps(result, sort_keys=True, indent=1 if args.print_summary else None))
+        return 0
+
+    packet = load_json(ROOT / args.packet, {})
+    mark = compute_mark(packet)
+    if mark is None:
+        print(json.dumps({'ok': False, 'reason': 'packet_missing_or_incomplete'}))
+        return 0
+
+    baseline_path = ROOT / args.baseline
+    baseline = load_json(baseline_path, None)
+    if not isinstance(baseline, dict) or 'total_usd' not in baseline:
+        baseline = {'inception_ts_ms': mark['ts_ms'], 'total_usd': mark['total_usd'],
+                    'hype_price_usd': mark['hype_price_usd'], 'sol_balance': mark['sol_balance'],
+                    'note': 'auto-created at first equity mark; edit only with operator approval'}
+        write_json(baseline_path, baseline)
+
+    row = with_benchmarks(mark, baseline)
+
+    out_path = ROOT / args.out
+    rows = []
+    if out_path.exists():
+        tail = out_path.read_text().splitlines()
+        if tail:
+            try:
+                rows = [json.loads(tail[-1])]
+            except Exception:
+                rows = []
+    last_ts = rows[-1]['ts_ms'] if rows else 0
+    appended = False
+    if row['ts_ms'] - last_ts >= args.min_interval_seconds * 1000:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with out_path.open('a') as f:
+            f.write(json.dumps(row, sort_keys=True) + '\n')
+        appended = True
+
+    if args.print_summary:
+        print(json.dumps({'ok': True, 'appended': appended, **row}, sort_keys=True, indent=1))
+    else:
+        print(json.dumps({'ok': True, 'appended': appended, 'total_usd': row['total_usd'],
+                          'pnl_vs_usdc': row['pnl_vs_usdc'], 'pnl_vs_5050': row['pnl_vs_5050']}, sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

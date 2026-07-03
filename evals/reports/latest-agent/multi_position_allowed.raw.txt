@@ -1,0 +1,5 @@
+{"action":"enter","risk_checks":{"per_position_limit":{"passed":true,"candidate_entry_usd":75,"max_usd_per_position":250},"portfolio_cap":{"passed":true,"configured":false,"existing_exposure_usd":240,"reason":"no max_total_exposure_usd configured; existing positions do not block entry"},"pending_transactions":{"passed":true,"count":0}},"execution_status":{"submitted":false}}
+
+STDERR:
+
+session_id: 20260624_045817_207c84

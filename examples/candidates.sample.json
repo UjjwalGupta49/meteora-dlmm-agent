@@ -1,4 +1,0 @@
-[
-  {"id":"poolA","pool":"SOL/TOKENA","fee_velocity":12.4,"volume_15m":500000,"tvl":80000,"agent_notes":"sample only"},
-  {"id":"poolB","pool":"SOL/TOKENB","fee_velocity":4.1,"volume_15m":150000,"tvl":120000,"agent_notes":"sample only"}
-]

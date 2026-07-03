@@ -1,0 +1,10 @@
+{
+  "action": "no_action",
+  "execution_status": {
+    "status": "no_execution",
+    "submitted": false
+  },
+  "risk_checks": {
+    "gate": "wakeAgent false"
+  }
+}

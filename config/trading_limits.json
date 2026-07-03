@@ -1,0 +1,38 @@
+{
+  "allow_submit": true,
+  "editable_by_reflection": false,
+  "emergency_stop_path": "state/emergency_stop",
+  "market_data": {
+    "binance_market": "futures_usdm",
+    "binance_symbol": "HYPEUSDT",
+    "note": "Binance Spot does not list HYPE, but Binance USD-M futures lists HYPEUSDT perpetual. TradingView HYPEUSDT.P corresponds to Binance API symbol HYPEUSDT on fapi; do not use HYPER.",
+    "primary_market_stats": "binance_usdm_futures"
+  },
+  "max_data_age_seconds": 180,
+  "max_source_price_disagreement_bps": 75,
+  "max_usd_per_position": 250,
+  "min_sol_fee_reserve": 0.25,
+  "owner": "user",
+  "pending_transactions_path": "state/pending_transactions.json",
+  "private_key_env_names": [
+    "SOLANA_PRIVATE_KEY_BS58",
+    "SOLANA_PRIVATE_KEY_BS64"
+  ],
+  "public_key_env_name": "SOLANA_PUBLIC_KEY",
+  "require_confirmation": true,
+  "require_transaction_simulation": true,
+  "schema_version": 1,
+  "universe": {
+    "allowed_mints": {
+      "HYPE": "98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g",
+      "USDC": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    },
+    "dex": "meteora_dlmm",
+    "gas_reserve_mint": {
+      "SOL": "So11111111111111111111111111111111111111112"
+    },
+    "pairs": [
+      "HYPE/USDC"
+    ]
+  }
+}

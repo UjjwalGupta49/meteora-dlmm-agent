@@ -1,76 +1,38 @@
-# Meteora Agent Cockpit
+# Meteora Live HYPE/USDC Agent
 
-A simple, agent-led cockpit for a self-improving Meteora LP agent.
+Simple live-gated Hermes architecture for Meteora DLMM HYPE/USDC LP management.
 
-Design principle: do not push the whole market into context. Hermes starts with a tiny mission-control view, then chooses small CLI helpers with explicit parameters.
+Status: implemented and awaiting user review. Exactly three cron jobs exist and are paused. Gateway remains off. Live submission is enabled in config/trading_limits.json, but every fund-moving executor call still requires explicit --submit; verification commands must omit --submit.
 
-The scripts are helpers, not decision makers:
-- They do not choose a strategy.
-- They do not rank using hidden thresholds.
-- They do not enforce trading opinions.
-- They only load, filter, calculate, summarize, append, or fetch what the agent asks for.
+## Jobs
+- meteora-market-watch: script-only, cron */5 * * * *. Collects live Meteora/Jupiter/Binance/RPC/wallet public state, syncs state/open_positions.json from chain only after complete owner-position reads, writes state/latest_market_packet.json, appends history/market_snapshots.jsonl, and writes state/latest_wake_evaluation.json.
+- meteora-trade-decision: gated LLM, cron 1-59/5 * * * *. False gate final line is {"wakeAgent": false}; true gate injects compact context. Performs post-close review itself when close is observed.
+- meteora-reflection: LLM, cron 0 */12 * * *. Reviews trade outcomes and missed opportunities across all snapshots, then replay-tests any wake-condition changes before atomic activation.
 
-Hermes should decide what to inspect next, when to pause, and what lessons are durable enough for Honcho/skills.
+## Important files
+- .hermes.md: project constitution and non-editable invariants.
+- config/trading_limits.json: user-owned hard limits; reflection may not weaken it.
+- config/wake_conditions.json: editable wake thresholds.
+- prompts/trade-decision.md and prompts/reflection.md: concise job prompts.
+- MEMORY.md: compact operational memory.
+- scripts/market_watch.py: live non-LLM collector and wake evaluator. It loads only public watcher env vars from /root/.hermes/.env when run from a plain SSH shell.
+- scripts/trade_decision_gate.py: strict wakeAgent gate output with stale/malformed state checks.
+- scripts/execution.py: serialized live execution boundary with fail-closed state reads, independent risk checks, durable pre-send signatures, and truthful submission/confirmation reconciliation. Rebalance fully closes the old position, waits for chain resync, then resumes the same parent ID to create a new position; it does not perform an automatic swap. Verification omits --submit.
+- scripts/replay_wake_policy.py: replay evaluator for reflection.
 
-## Layout
-
-```text
-/root/meteora-agent/
-  .hermes.md                         # Project rules auto-loaded when cron workdir is here
-  README.md
-  mission_control.json               # Tiny starting snapshot for the agent
-  learned_patterns.md                 # Compact repeated lessons only
-  state/
-    open_positions.json               # Agent-maintained/current positions summary
-    candidates.json                   # Optional candidate pool summaries from any collector
-    watchlist.json                    # Pools/tokens the agent wants to revisit
-    active_hypotheses.json            # Experiments the agent is tracking
-    risk_limits.json                  # User-defined limits only; helpers don't invent limits
-    emergency_stop                    # Optional file; if present, agent should not open new risk
-  logs/
-    experiences.jsonl                 # Compact experience records
-    decisions.jsonl                   # Optional decision records
-  scripts/
-    mission_control.py
-    portfolio_brief.py
-    scan_candidates.py
-    inspect_record.py
-    indicators.py
-    http_json.py
-    record_experience.py
-    summarize_jsonl.py
+## Manual verification commands from plain SSH
+```bash
+env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin python3 scripts/market_watch.py --once --print-summary
+python3 scripts/trade_decision_gate.py
+python3 scripts/replay_wake_policy.py --history history/market_snapshots.jsonl
+npm test
+python3 scripts/execution.py no_action
+python3 scripts/execution.py hold
+python3 scripts/execution.py reconcile
 ```
 
-## Typical heartbeat flow
+Build/simulation-only transaction checks must omit --submit. Never print .env values. Use only key names when checking environment configuration.
 
-1. Start small:
-   `python3 scripts/mission_control.py`
+Repeated wake reasons use stable condition/entity fingerprints and a 30-minute cooldown. Emergency stop and new state transitions wake immediately; a persistently out-of-range position does not wake the LLM every five minutes.
 
-2. If there are open positions or a risk flag:
-   `python3 scripts/portfolio_brief.py --risk-only --limit 3`
-   then inspect one chosen position:
-   `python3 scripts/inspect_record.py --file state/open_positions.json --id <id>`
-
-3. If no position needs attention, ask for a small candidate list:
-   `python3 scripts/scan_candidates.py --file state/candidates.json --limit 5 --sort-by <agent_chosen_field>`
-
-4. Deep-dive only one pool/position at a time.
-
-5. Calculate only indicators the agent decides matter:
-   `python3 scripts/indicators.py --candles state/example_candles.json --indicators rsi,sma,volatility --rsi-period 14 --sma-periods 20,50`
-
-6. Record compact experience:
-   `python3 scripts/record_experience.py --type lp_experience --market-condition volatile_ranging --action BidAskOneSide --result win --lesson "..."`
-
-## Heartbeat final actions
-
-Each Hermes run should end with one of:
-- pause
-- watch
-- investigate_next
-- propose_action
-- execute_safe_action
-- approval_needed
-- emergency_stop
-
-Do not load raw history unless deliberately reviewing.
+For crash safety, live submission rejects an SDK action if it expands to more than one transaction. Simulation still reports the count; the agent must leave it for manual review rather than bypassing the executor or storing signed transaction bytes.

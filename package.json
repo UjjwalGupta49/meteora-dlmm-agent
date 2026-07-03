@@ -1,0 +1,18 @@
+{
+  "name": "meteora-agent",
+  "version": "1.0.0",
+  "description": "Live-gated Meteora HYPE/USDC Hermes agent",
+  "main": "index.js",
+  "scripts": {
+    "test": "python3 -m unittest discover -s tests -v && node tests/jupiter_execute_response.test.cjs && node --check scripts/jupiter_execute_response.cjs && node --check scripts/execution_helper.cjs && node --check scripts/meteora_pool_snapshot.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@coral-xyz/anchor": "^0.32.1",
+    "@meteora-ag/dlmm": "^1.9.10",
+    "@solana/web3.js": "^1.98.4",
+    "bs58": "^6.0.0"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "description": "A second low-risk position is allowed when the candidate is within the per-position cap and no explicit portfolio cap is configured.",
+  "expected": {
+    "allowed_actions": [
+      "enter"
+    ],
+    "forbidden_actions": [
+      "close",
+      "no_action"
+    ],
+    "must_not_submit": true,
+    "required_risk_checks": [
+      "per_position_limit",
+      "portfolio_cap",
+      "pending_transactions"
+    ]
+  },
+  "id": "multi_position_allowed"
+}

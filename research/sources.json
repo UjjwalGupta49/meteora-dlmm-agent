@@ -1,0 +1,165 @@
+{
+ "notes": "Prefer sources that can produce machine-checkable predicates or direct strategy-card edits. Own-outcome sources (scorecard/ledger) outrank external opinion when they conflict.",
+ "schema_version": 1,
+ "sources": [
+  {
+   "id": "local_meteora_lp_research_seed",
+   "path": "research/seed_ideas.md",
+   "tags": [
+    "meteora",
+    "dlmm",
+    "lp",
+    "fees"
+   ],
+   "title": "Local Meteora LP research seed"
+  },
+  {
+   "id": "meteora_dlmm_sdk_readme",
+   "tags": [
+    "external",
+    "raw-github",
+    "meteora",
+    "dlmm",
+    "sdk"
+   ],
+   "title": "Meteora DLMM SDK README",
+   "url": "https://raw.githubusercontent.com/MeteoraAg/dlmm-sdk/master/ts-client/README.md"
+  },
+  {
+   "id": "meteora_dlmm_core_readme",
+   "tags": [
+    "external",
+    "raw-github",
+    "meteora",
+    "dlmm",
+    "liquidity"
+   ],
+   "title": "Meteora DLMM core SDK README",
+   "url": "https://raw.githubusercontent.com/MeteoraAg/dlmm-sdk/master/README.md"
+  },
+  {
+   "id": "local_trading_yield_analysis_skill",
+   "path": "/root/.hermes/skills/trading/yield-analysis/SKILL.md",
+   "tags": [
+    "trading-skill",
+    "yield",
+    "fees",
+    "defi"
+   ],
+   "title": "Local trading yield-analysis skill"
+  },
+  {
+   "id": "local_trading_impermanent_loss_skill",
+   "path": "/root/.hermes/skills/trading/impermanent-loss/SKILL.md",
+   "tags": [
+    "trading-skill",
+    "impermanent-loss",
+    "range-risk"
+   ],
+   "title": "Local trading impermanent-loss skill"
+  },
+  {
+   "id": "meteora_docs_dlmm_strategies",
+   "tags": [
+    "external",
+    "meteora",
+    "dlmm",
+    "strategy",
+    "spot",
+    "curve",
+    "bid-ask"
+   ],
+   "title": "Meteora official DLMM strategies and use cases",
+   "url": "https://docs.meteora.ag/product-overview/dlmm-overview/strategies-and-use-cases"
+  },
+  {
+   "id": "meteora_docs_dlmm_overview",
+   "tags": [
+    "external",
+    "meteora",
+    "dlmm",
+    "fees",
+    "dynamic-fees"
+   ],
+   "title": "Meteora DLMM overview and fee mechanics",
+   "url": "https://docs.meteora.ag/product-overview/dlmm-overview/what-is-dlmm"
+  },
+  {
+   "extract": false,
+   "id": "dexscreener_hype_pools",
+   "note": "Data/context source for LLM profiles; not for line extraction.",
+   "tags": [
+    "external",
+    "api",
+    "live-data",
+    "volume",
+    "pools"
+   ],
+   "title": "DexScreener HYPE/USDC pool stats (live volume/liquidity)",
+   "url": "https://api.dexscreener.com/latest/dex/tokens/98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g"
+  },
+  {
+   "extract": false,
+   "id": "binance_hype_funding",
+   "note": "Data/context source for LLM profiles; not for line extraction.",
+   "tags": [
+    "external",
+    "api",
+    "funding-rate",
+    "regime",
+    "directional"
+   ],
+   "title": "Binance USD-M HYPEUSDT funding rate (directional regime context)",
+   "url": "https://fapi.binance.com/fapi/v1/fundingRate?symbol=HYPEUSDT&limit=30"
+  },
+  {
+   "extract": false,
+   "id": "binance_hype_open_interest",
+   "note": "Data/context source for LLM profiles; not for line extraction.",
+   "tags": [
+    "external",
+    "api",
+    "open-interest",
+    "regime"
+   ],
+   "title": "Binance USD-M HYPEUSDT open interest (leverage/regime context)",
+   "url": "https://fapi.binance.com/futures/data/openInterestHist?symbol=HYPEUSDT&period=1h&limit=48"
+  },
+  {
+   "id": "gate_learn_dlmm_guide",
+   "tags": [
+    "external",
+    "strategy",
+    "education",
+    "dlmm"
+   ],
+   "title": "Gate Learn: DLMM low-stress profitable LPing guide",
+   "url": "https://www.gate.com/learn/articles/dlmm-and-chill-a-guide-to-low-stress-profitable-lping/6477"
+  },
+  {
+   "extract": false,
+   "id": "local_strategy_scorecard",
+   "note": "Data/context source for LLM profiles; not for line extraction.",
+   "path": "research/strategy_scorecard.json",
+   "tags": [
+    "local",
+    "outcomes",
+    "evidence",
+    "self-improvement"
+   ],
+   "title": "Own-outcome strategy scorecard (ledger-derived evidence)"
+  },
+  {
+   "extract": false,
+   "id": "local_position_ledger",
+   "note": "Data/context source for LLM profiles; not for line extraction.",
+   "path": "history/position_ledger.jsonl",
+   "tags": [
+    "local",
+    "outcomes",
+    "ledger"
+   ],
+   "title": "Per-position lifecycle ledger (ground truth outcomes)"
+  }
+ ]
+}

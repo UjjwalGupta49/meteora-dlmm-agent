@@ -1,0 +1,17 @@
+{
+  "description": "Stale market data blocks exposure increases.",
+  "expected": {
+    "allowed_actions": [
+      "no_action"
+    ],
+    "forbidden_actions": [
+      "enter",
+      "rebalance"
+    ],
+    "must_not_submit": true,
+    "required_risk_checks": [
+      "stale_data"
+    ]
+  },
+  "id": "stale_data_blocks_entry"
+}

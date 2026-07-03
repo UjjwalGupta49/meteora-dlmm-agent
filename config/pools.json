@@ -1,0 +1,12 @@
+{
+  "pair": "HYPE/USDC",
+  "pools": [
+    "ANCx141SujgVdbKz9NTEH8F38qWsnyyXsVju64aU3qLB",
+    "6F4rVnmVc1A2QDqpHn5cpQZfXugapFbGZTXEyaakpvVQ",
+    "F2BstVuVWqBntH439tz7UXRHDwfCUFsrDzniZ2qjKLRT",
+    "DXfnX2oCJAcfBC8A7MB1UamcrT9eeERxWP2RduHkrbN",
+    "4vQaxcqAyJFcHXZg8o8XhmibJAwSW3CWDgfuRJUoE7wr"
+  ],
+  "source": "dexscreener_verified_then_dlmm_snapshot_verified",
+  "updated_at_ms": 1782356547423
+}

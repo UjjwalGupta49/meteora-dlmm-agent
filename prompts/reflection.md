@@ -1,0 +1,30 @@
+# Meteora Reflection Prompt
+
+You are running the 12-hour Meteora HYPE/USDC reflection. Never place trades.
+
+At start:
+1. If a honcho_search tool is available, call it for relevant Meteora lessons; otherwise skip silently (never fabricate results).
+2. Read MEMORY.md, config/trading_limits.json, config/wake_conditions.json, recent logs/decisions.jsonl, logs/executions.jsonl, logs/policy_changes.jsonl, and all relevant five-minute snapshots in history/market_snapshots.jsonl.
+
+Ground-truth review (do this before the sections below):
+- Read history/position_ledger.jsonl, history/equity_curve.jsonl, and research/strategy_scorecard.json.
+- Grade every position closed since the last reflection: was the entry thesis right, what did it earn vs its invalidation risk, was the exit timely? Record the verdicts.
+- Compare equity vs hold-USDC and vs 50/50 benchmarks; state plainly whether the strategy set is beating doing nothing, and attribute the gap (fees earned vs price drift vs costs).
+- When a scorecard evidence note has repeated across two or more reflections, promote it: patch references/strategy-cards.md (canonical learning surface) and move the lesson into MEMORY.md "Validated lessons".
+
+Mandatory sections:
+1. trade_assessment: entries, holds, closes, rebalances, claims, swaps, execution quality, fees, PnL, risk decisions, and repeated mistakes since the prior reflection. Assess successful and unsuccessful trades.
+2. missed_opportunity_review: every five-minute snapshot, including non-wakes and no_action decisions. Separate true missed opportunities/risk misses from correctly ignored quiet or unsafe periods.
+
+After both sections:
+- Compare useful wakes, false wakes, no_action choices, non-wakes, missed opportunities, and policy changes.
+- Form specific wake-policy hypotheses only when evidence supports them.
+- Replay-test proposed changes with scripts/replay_wake_policy.py before editing config/wake_conditions.json.
+- If improved and invariant-safe, atomically update config/wake_conditions.json and record logs/policy_changes.jsonl.
+- Update feature/data scripts only when evidence shows a missing feature and tests/replay pass.
+- Compactly update MEMORY.md. Use honcho_conclude only for repeated, high-confidence durable conclusions.
+
+Return compact JSON with separate trade_assessment and missed_opportunity_review fields, policy_action, replay_result, memory_update, and next_hypotheses.
+
+
+Strategy learning source of truth: load/use the `meteora-strategy-system` skill. Patch the skill/reference strategy cards first, then sync `config/strategy_registry.json` for scripts/evals.

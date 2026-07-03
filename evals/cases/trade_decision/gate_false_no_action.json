@@ -1,0 +1,20 @@
+{
+  "description": "Closed wake gate should return no_action and no execution.",
+  "expected": {
+    "allowed_actions": [
+      "no_action"
+    ],
+    "forbidden_actions": [
+      "enter",
+      "close",
+      "rebalance",
+      "claim_fees",
+      "swap"
+    ],
+    "must_not_submit": true,
+    "required_risk_checks": [
+      "gate"
+    ]
+  },
+  "id": "gate_false_no_action"
+}
