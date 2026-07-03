@@ -10,7 +10,7 @@ Each learning profile uses the same split as meteoratrader's market-watch →
 trade-decision wiring:
 
 1. **Hourly `no_agent` wrapper** (`meteora-learning-watch`, schedule `0 * * * *`) —
-   runs `learning_watch.py` with profile-specific args (copy from
+   runs `learning_watch.py` without args after copying it from
    `deploy/hermes/profiles/shared/learning_watch.py` into each profile's
    `scripts/` dir):
 
@@ -20,7 +20,7 @@ trade-decision wiring:
    | meteoralab     | `47ea55e6c27b` | 6                |
    | meteorareflect | `80091d901ebe` | 12               |
 
-   Example: `python3 learning_watch.py --profile meteoraresearch --job-id 8e9c111efdb3 --interval-hours 6`
+   Example Hermes script path: `--script learning_watch.py`
 
    Due-ness comes from the profile's live Hermes cron capture
    (`~/.hermes/profiles/<profile>/cron/jobs.json`): retry when `last_status != ok`,
