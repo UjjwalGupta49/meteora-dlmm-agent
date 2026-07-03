@@ -6,6 +6,12 @@ import scripts.trade_decision_gate as gate
 import scripts.execution as ex
 
 class VerifierRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.old=mw.ROOT; self.td=tempfile.TemporaryDirectory(); mw.ROOT=Path(self.td.name)
+        (mw.ROOT/'state').mkdir()
+        (mw.ROOT/'state/pending_transactions.json').write_text('[]')
+    def tearDown(self):
+        mw.ROOT=self.old; self.td.cleanup()
     def packet(self):
         return {'ts_ms': int(time.time()*1000), 'sources': {'binance': {'ok': True}, 'jupiter': {'ok': True}, 'meteora': {'ok': True}}, 'derived': {'market': {'price_returns_bps': {'5m': 0, '15m': 0}, 'volume_growth_ratio': 0, 'volume_usd_5m': 0}, 'price_source_disagreement_bps': 0, 'positions': [], 'pools': [], 'fee_generation': {}}}
     def test_oor_outside_range_wakes(self):
