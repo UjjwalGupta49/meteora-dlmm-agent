@@ -10,8 +10,8 @@ import scripts.market_watch as mw
 POLICY = {'schema_version': 1, 'cooldown_seconds': 3600,
           'enabled_conditions': ['material_price_move', 'volume_growth', 'fee_velocity_change'],
           'material_price_move_bps_5m': 20, 'material_price_move_bps_15m': 40,
-          'volume_growth_ratio': 1.5, 'volume_min_usd_5m': 10000,
-          'fee_velocity_growth_ratio': 1.75}
+          'volume_growth_ratio': 2.0, 'volume_min_usd_5m': 10000,
+          'fee_velocity_growth_ratio': 3.0}
 LIMITS = {'max_data_age_seconds': 180, 'max_source_price_disagreement_bps': 75}
 
 
@@ -64,8 +64,8 @@ class EscalationTests(unittest.TestCase):
         self.assertEqual(results[1][0][0]['severity'], 'high')
 
     def test_volume_and_fee_escalation_tiers(self):
-        modest = self.reasons_for(packet(vol_ratio=1.6, vol_usd=20000, fee_pct=80.0))
-        extreme = self.reasons_for(packet(vol_ratio=6.0, vol_usd=20000, fee_pct=400.0))
+        modest = self.reasons_for(packet(vol_ratio=2.1, vol_usd=20000, fee_pct=220.0))
+        extreme = self.reasons_for(packet(vol_ratio=6.0, vol_usd=20000, fee_pct=600.0))
         by_code_m = {r['code']: r for r in modest}
         by_code_x = {r['code']: r for r in extreme}
         self.assertEqual(by_code_m['volume_growth']['magnitude_tier'], 'medium')
