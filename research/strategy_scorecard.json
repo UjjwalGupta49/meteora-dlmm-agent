@@ -1,9 +1,9 @@
 {
  "by_side": {
   "one_sided_usdc": {
-   "avg_active_time_pct": 36.29,
-   "avg_econ_oor_time_pct": 21.09,
-   "avg_fee_yield_pct_per_day": 0.9443,
+   "avg_active_time_pct": 36.26,
+   "avg_econ_oor_time_pct": 21.11,
+   "avg_fee_yield_pct_per_day": 0.9437,
    "closed": 5,
    "deployed_usd": 1374.9,
    "fees_observed_usd": 23.83,
@@ -12,9 +12,9 @@
    "realized_pnl_estimate_usd": 4.98
   },
   "two_sided": {
-   "avg_active_time_pct": 28.03,
-   "avg_econ_oor_time_pct": 22.85,
-   "avg_fee_yield_pct_per_day": 0.738,
+   "avg_active_time_pct": 28.01,
+   "avg_econ_oor_time_pct": 22.87,
+   "avg_fee_yield_pct_per_day": 0.7375,
    "closed": 10,
    "deployed_usd": 2769.53,
    "fees_observed_usd": 42.6,
@@ -25,9 +25,9 @@
  },
  "by_strategy": {
   "low_criteria_probe_lp": {
-   "avg_active_time_pct": 39.12,
-   "avg_econ_oor_time_pct": 31.23,
-   "avg_fee_yield_pct_per_day": 0.8627,
+   "avg_active_time_pct": 39.09,
+   "avg_econ_oor_time_pct": 31.26,
+   "avg_fee_yield_pct_per_day": 0.862,
    "closed": 9,
    "deployed_usd": 2753.56,
    "fees_observed_usd": 43.0,
@@ -36,9 +36,9 @@
    "realized_pnl_estimate_usd": 3.17
   },
   "mean_reversion_dip_lp": {
-   "avg_active_time_pct": 98.81,
-   "avg_econ_oor_time_pct": 1.19,
-   "avg_fee_yield_pct_per_day": 0.7829,
+   "avg_active_time_pct": 98.69,
+   "avg_econ_oor_time_pct": 1.31,
+   "avg_fee_yield_pct_per_day": 0.782,
    "closed": 0,
    "deployed_usd": 110.99,
    "fees_observed_usd": 2.55,
@@ -86,11 +86,11 @@
  },
  "equity_points": 198,
  "evidence_notes": [
-  "one_sided_usdc: n=7, avg active-at-bin time 36.29%, avg econ-OOR time 21.09%, avg fee yield 0.9443%/day.",
-  "two_sided: n=14, avg active-at-bin time 28.03%, avg econ-OOR time 22.85%, avg fee yield 0.738%/day.",
+  "one_sided_usdc: n=7, avg active-at-bin time 36.26%, avg econ-OOR time 21.11%, avg fee yield 0.9437%/day.",
+  "two_sided: n=14, avg active-at-bin time 28.01%, avg econ-OOR time 22.87%, avg fee yield 0.7375%/day.",
   "Equity: $1179.1351 vs hold-USDC $1119.1282 (pnl 60.0069) and vs 50/50 $1169.7865 (pnl 9.3486)."
  ],
- "generated_at_ms": 1783077636778,
+ "generated_at_ms": 1783077918879,
  "how_to_use": "Read this before entry/rebalance decisions and in every reflection. Notes are evidence, not rules. Grade closed positions against their entry thesis; update strategy cards when a note repeats across reflections.",
  "positions_total": 21
 }
