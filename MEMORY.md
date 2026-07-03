@@ -41,4 +41,4 @@
 - Watcher suppresses LLM when all Codex accounts exhausted (`trigger_suppressed_quota_exhausted`).
 
 ## Model routing
-- Trader/lab: grok-composer-2.5-fast; research/reflection: gpt-5.5 with fallbacks per operator config.
+- Trader: grok-composer-2.5-fast (high effort) with gpt-5.5 fallback. Lab/research/reflection: gpt-5.5 at reasoning_effort high with Composer fallback. Rationale: trader is high-frequency and executor-gate-bounded; lab/research/reflection produce the evidence and policy edits that shape all future decisions.
