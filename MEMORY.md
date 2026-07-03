@@ -4,7 +4,7 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; never HYPER.
 - Per-position cap $250 (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation (scope rule 2026-07-03); unrelated actions proceed through their own gates.
-- Portfolio: legacy OOR USDC `8Wez…` (~$250, ~$8.55 claimable, claim-check passes) plus active `two_sided_spot_lp` `6N7New…` (~$248, radius 20, **active-at-bin** edge ~47.5%, position_fee_velocity ~$1.76/h). `8Wez…` claim/close still deferred until unknown `claim_fees` pending clears (same-position scope only).
+- Portfolio: legacy OOR USDC `8Wez…` (~$250, ~$8.53 claimable) plus active `two_sided_spot_lp` `6N7New…` (~$248, radius 20, **active-at-bin** ~47.5%). `8Wez…` ops blocked by same-position unknown `claim_fees` pending (reconcile each wake, sig still not_found). Latest wake `material_price_move` (+15m ~48bps) → **hold** `6N7New` (still earning ~$0.33/h at active bin); when `8Wez` unblocked prefer close/rebalance over re-claim.
 - Pending: unknown `claim_fees` on `8Wez…` (manual_review, sig not_found) — blocks only `8Wez` ops; do not retry claim/close there until `expired_dropped` or manual clear.
 
 ## Validated lessons
