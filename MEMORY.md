@@ -4,8 +4,9 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; never HYPER.
 - Per-position cap $250 (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation (scope rule 2026-07-03); unrelated actions proceed through their own gates.
-- Portfolio: two legacy OOR ANCx legs `8Wez…`/`AJ2Uk…` (~$250 each, active_above_owned_liquidity) plus active `mean_reversion_dip_lp` `6Kzno…` (~$248, in-range, bin_radius 30). Closed stub `9Ub7…` (~$30 OOR) this wake; `5Nukt…` close confirmed (ledger closed). `3sjcH7…` mean-reversion duplicate closed earlier; `6Kzno` holds dip thesis. Trust `state/open_positions.json` after reconcile/sync.
-- Pending: unknown `claim_fees` on `8Wez…` (manual_review, sig not_found) blocks **all** ANCx `claim_fees` until `expired_dropped` (~6h) or manual clear; skip claim retry on `8Wez`. `AJ2Uk` claim still deferred by pool-level duplicate guard. ~$17 claimable on OOR legs when pending clears.
+- Portfolio: legacy OOR `8Wez…` (~$250, active_above, ~$8.5 claimable) plus active `mean_reversion_dip_lp` `6Kzno…` (~$248, in-range, bin_radius 30). `AJ2Uk…` closed (sig 4BFkv…); post-close review done — OOR exit freed USDC for active book. `8Wez…` claim/close deferred until unknown `claim_fees` pending clears (`expired_dropped` or manual). Trust `open_positions.json` after reconcile/sync.
+- Pending: unknown `claim_fees` on `8Wez…` (manual_review, sig not_found) blocks **all** ops on `8Wez…` until `expired_dropped` (~6h from create) or manual clear; do not retry claim/close on `8Wez` while unknown. ~$8.5 claimable when pending clears.
+- Latest trade-decision (fee_velocity_change wake): **hold** `6Kzno` (100% active-at-bin snapshots, mean_reversion_dip_lp); pool +956% fee_velocity not add authority; `8Wez` deferred by pending.
 
 ## Validated lessons
 - One-sided USDC DLMM = directional short-vol bet: six entries went econ-dead on HYPE uptrend; ~$1,029 of ~$1,140 earned ~zero fees for days. Record directional thesis + invalidation; prefer Jupiter-assisted two-sided when quote quality allows.
@@ -21,7 +22,7 @@
 
 ## Repeated failure patterns
 - Watcher must not load signer material; reconcile pending before decisions; no duplicate unknown signatures.
-- ANCx binStep 20: radius 30 (61 bins) valid; radius 40 invalid width.
+- ANCx binStep 20: the SDK enforces a MAX position width (61 bins ok, 81 bins rejected) - a ceiling, not a target. Any radius 5-30 is valid; 30 is the widest allowed, NOT the default. All 22 historical positions were 61-bin, so width is an unexplored dimension: choose radius per volatility regime (market_trends.json suggested_bin_radius_candidates, e.g. calm -> 10-20) and record the radius reason in the decision log. Smaller radius = more concentrated fees, earlier exit.
 - Cron submit timeout with empty pending after reconcile = unknown-no-pending, no duplicate retry same run.
 - `honcho_search` unavailable in Hermes toolset — use scorecard/ledger/MEMORY; state in risk_checks.
 
