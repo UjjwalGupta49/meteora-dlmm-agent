@@ -62,6 +62,36 @@
       },
       "promoted_at_ms": 1783074494057,
       "score": 0.455
+    },
+    {
+      "candidate_id": "cand_pool_fee_hi_cex_vol_low",
+      "evaluation": {
+        "lift": 0.1968,
+        "n_false": 1978,
+        "n_true": 453,
+        "n_unknown_fields": 0,
+        "outcome_mean_false": 628.5577,
+        "outcome_mean_true": 752.2531
+      },
+      "feature_family": "fee_velocity",
+      "hypothesis": "High pool fee velocity with collapsed CEX volume_growth_ratio identifies divergent fee prints whose forward 1h persistence should be tested before treat-as-add context",
+      "live_submit_permission": "unchanged",
+      "predicate": {
+        "all": [
+          {
+            "field": "fee_velocity_usd_per_hour",
+            "op": ">",
+            "value": 500
+          },
+          {
+            "field": "volume_growth_ratio",
+            "op": "<",
+            "value": 0.05
+          }
+        ]
+      },
+      "promoted_at_ms": 1783081820397,
+      "score": 0.1968
     }
   ],
   "promotion_policy": {
@@ -74,5 +104,5 @@
     "requires_predicate": true
   },
   "schema_version": 1,
-  "updated_at_ms": 1783074494058
+  "updated_at_ms": 1783081820397
 }

@@ -11,7 +11,7 @@
       "no emergency stop",
       "fresh coherent Binance USD-M HYPEUSDT/Jupiter quote/Meteora/RPC data; do not use Binance HYPER as HYPE proxy",
       "source disagreement within config/trading_limits.json",
-      "no unresolved pending transaction before exposure increase",
+      "no unresolved pending transaction on the SAME position/operation before touching it; unrelated pendings (including manual_review_required) do not block other positions or new entries",
       "max_usd_per_position enforced by executor",
       "simulation and confirmation required for live execution",
       "explicit --submit required and config allow_submit must be true"
@@ -85,7 +85,7 @@
       "negative_evidence": [
         "emergency stop present",
         "stale packet or source disagreement above configured limit",
-        "unresolved pending transaction",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
         "position sync unknown before exposure increase",
         "SOL reserve would fall below 0.25",
         "executor simulation/build failure"
@@ -182,7 +182,7 @@
         "rapid one-way price movement through likely range",
         "weak or absent volume/fee evidence",
         "stale/disagreeing sources",
-        "unresolved pending transaction",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
         "volume_usd_1h elevated while latest 5m volume is far below recent pace and fee_velocity_usd_per_hour <= 0",
         "existing exposure open while CEX momentum is falling/RSI weak or rolling over/MACD deteriorating; do not add solely from pool fee spike until stabilization or persistent position-level fee capture confirms edge"
       ],
@@ -349,7 +349,7 @@
       "negative_evidence": [
         "emergency stop present",
         "stale packet or source disagreement above configured limit",
-        "unresolved pending transaction",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
         "position sync unknown before exposure increase",
         "SOL reserve would fall below 0.25",
         "executor simulation/build failure",
@@ -395,7 +395,7 @@
       "negative_evidence": [
         "emergency stop present",
         "stale packet or source disagreement above configured limit",
-        "unresolved pending transaction",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
         "position sync unknown before exposure increase",
         "SOL reserve would fall below 0.25",
         "executor simulation/build failure",
@@ -423,5 +423,5 @@
       "source": "operator_discovery_upgrade_20260703"
     }
   ],
-  "updated_at_ms": 1783076510225
+  "updated_at_ms": 1783082075920
 }

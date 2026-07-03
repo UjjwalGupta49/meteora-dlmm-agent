@@ -3,9 +3,9 @@
 ## Current stance
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; never HYPER.
 - Per-position cap $250 (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
-- Fail closed: stale/disagreeing data, unresolved pending, emergency stop, sync unknown before exposure increase, executor sim/build failure.
+- Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation (scope rule 2026-07-03); unrelated actions proceed through their own gates.
 - Portfolio: equity ~$1,179 (+$60 vs hold-USDC per scorecard). Six ANCx positions ~$1,140; ~$38 claimable. Five one-sided USDC legs inactive_at_active_bin (active_above_owned_liquidity); formal OOR may be cooldown-suppressed. Pool fee_velocity ~$1,426/h; position_fee_velocity still negative — pool context only.
-- **Blocker:** pending close `9Ub7…JoUX` idempotency `177a4f9b7331c1238f4ea282` remains unknown+manual_review after reconcile — blocks all mutating executor actions until operator resolves signature on-chain or clears pending.
+- Pending close `9Ub7…JoUX` (`177a4f9b7331c1238f4ea282`): signatures not found on-chain; reconcile now auto-resolves chain-definitively dropped transactions as expired_dropped into state/attention_queue.jsonl. It blocks only position 9Ub7 while unresolved — never the whole book.
 
 ## Validated lessons
 - One-sided USDC DLMM = directional short-vol bet: six entries went econ-dead on HYPE uptrend; ~$1,029 of ~$1,140 earned ~zero fees for days. Record directional thesis + invalidation; prefer Jupiter-assisted two-sided when quote quality allows.

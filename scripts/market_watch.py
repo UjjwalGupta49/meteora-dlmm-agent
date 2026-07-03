@@ -409,7 +409,10 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
         pending,pending_error=load_json_checked(Path('state/pending_transactions.json'), [], expected_type=list, empty_is_error=True, missing_is_error=True)
         if pending_error: reasons.append({'code':'malformed_pending_transactions','severity':'critical','cooldown_exempt':True})
         new_pending=[p for p in pending if isinstance(p,dict) and p.get('status') in ('built','intent','intent_prepared','building','simulated_ready','sending','submitted','unknown','partial','rebalance_step_pending','rebalance_remove_intent','rebalance_remove_confirmed','rebalance_add_ready','rebalance_add_intent')]
-        active_pending_count=len(new_pending)
+        active_pending_count=len([p for p in new_pending if not p.get('manual_review_required')])
+        # manual_review_required pendings still raise the pending_transaction wake
+        # (awareness) but no longer suppress scheduled reviews or entries: a stuck
+        # record awaiting a human must not freeze autonomy.
         if new_pending and policy.get('pending_tx_wakes') and 'pending_transaction' in enabled: reasons.append({'code':'pending_transaction','operations':[{'id':p.get('idempotency_key'),'status':p.get('status'),'step':p.get('step')} for p in new_pending[:5]],'count':len(new_pending),'severity':'high'})
     sources_ok=all(src.get('ok') for src in (packet.get('sources') or {}).values()) and not stale
     dis_ok=dis is None or dis <= limits.get('max_source_price_disagreement_bps',75)

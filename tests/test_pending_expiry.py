@@ -1,0 +1,107 @@
+"""Tests: dropped-transaction auto-expiry and manual-review pendings not
+freezing review wakes."""
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import scripts.execution as ex
+import scripts.market_watch as mw
+
+
+def pending_record(age_hours=12.0, status='unknown', manual=True):
+    return {
+        'idempotency_key': 'k1', 'operation_key': 'op1', 'action': 'close',
+        'pool': 'POOL', 'position': 'POS', 'status': status, 'step': None,
+        'transaction_count': 1, 'next_index': 1,
+        'signatures': [{'index': 0, 'signature': 'sig1', 'status': 'unknown', 'confirmation': None}],
+        'created_at_ms': int(time.time() * 1000) - int(age_hours * 3600 * 1000),
+        'manual_review_required': manual,
+    }
+
+
+class PendingExpiryTests(unittest.TestCase):
+    def run_reconcile(self, record, rpc_status):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir(); (ex.ROOT / 'config').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([record]))
+            (ex.ROOT / 'config/trading_limits.json').write_text(json.dumps({
+                'max_usd_per_position': 250, 'emergency_stop_path': 'state/emergency_stop',
+                'max_data_age_seconds': 180, 'max_source_price_disagreement_bps': 75,
+                'min_sol_fee_reserve': 0.25}))
+            try:
+                with mock.patch.object(ex, 'rpc_signature_status', return_value=rpc_status):
+                    retained = ex.reconcile_pending()
+                queue = []
+                qp = ex.ROOT / 'state/attention_queue.jsonl'
+                if qp.exists():
+                    queue = [json.loads(l) for l in qp.read_text().splitlines() if l.strip()]
+                archived = []
+                lp = ex.ROOT / 'logs/executions.jsonl'
+                if lp.exists():
+                    archived = [json.loads(l) for l in lp.read_text().splitlines() if l.strip()]
+                return retained, queue, archived
+            finally:
+                ex.ROOT = old
+
+    def test_old_not_found_pending_expires_and_queues_attention(self):
+        retained, queue, archived = self.run_reconcile(pending_record(age_hours=12), rpc_status=None)
+        self.assertEqual(retained, [], 'dropped record must leave pending')
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]['kind'], 'pending_expired_dropped')
+        self.assertTrue(any(a.get('record', {}).get('status') == 'expired_dropped' for a in archived))
+
+    def test_fresh_not_found_pending_is_retained(self):
+        retained, queue, _ = self.run_reconcile(pending_record(age_hours=1), rpc_status=None)
+        self.assertEqual(len(retained), 1, 'fresh unknown must be retained')
+        self.assertEqual(queue, [])
+
+    def test_found_but_unconfirmed_never_expires(self):
+        retained, queue, _ = self.run_reconcile(
+            pending_record(age_hours=48), rpc_status={'confirmationStatus': 'processed', 'err': None})
+        self.assertEqual(len(retained), 1, 'a signature the chain knows about must never be auto-expired')
+        self.assertEqual(queue, [])
+
+
+class ManualReviewWakeTests(unittest.TestCase):
+    def packet(self):
+        return {'ts_ms': 1, 'sources': {'binance': {'ok': True}},
+                'derived': {'market': {'price_returns_bps': {'5m': 0, '15m': 0}, 'volume_growth_ratio': 0, 'volume_usd_5m': 0},
+                            'price_source_disagreement_bps': 1,
+                            'positions': [{'position': 'P1', 'pool': 'POOL', 'in_range': True, 'edge_pct': 50}],
+                            'pools': [], 'fee_generation': {}}}
+
+    def eval_with_pending(self, pending_rows):
+        with tempfile.TemporaryDirectory() as td:
+            old = mw.ROOT
+            mw.ROOT = Path(td)
+            (mw.ROOT / 'state').mkdir()
+            (mw.ROOT / 'state/pending_transactions.json').write_text(json.dumps(pending_rows))
+            try:
+                pol = {'schema_version': 1, 'cooldown_seconds': 0,
+                       'enabled_conditions': ['active_portfolio_review', 'pending_transaction'],
+                       'active_portfolio_review_wakes': True, 'pending_tx_wakes': True,
+                       'active_portfolio_review_interval_seconds': 0}
+                return mw.evaluate(self.packet(), pol, {'max_data_age_seconds': 180, 'max_source_price_disagreement_bps': 75}, apply_cd=False)
+            finally:
+                mw.ROOT = old
+
+    def test_manual_review_pending_does_not_block_portfolio_review(self):
+        ev = self.eval_with_pending([{'status': 'unknown', 'manual_review_required': True, 'idempotency_key': 'k'}])
+        codes = {r['code'] for r in ev['reasons']}
+        self.assertIn('active_portfolio_review', codes, 'manual-review pending must not freeze reviews')
+        self.assertIn('pending_transaction', codes, 'agent must still be told about the pending')
+
+    def test_inflight_pending_still_blocks_reviews(self):
+        ev = self.eval_with_pending([{'status': 'submitted', 'manual_review_required': False, 'idempotency_key': 'k'}])
+        codes = {r['code'] for r in ev['reasons']}
+        self.assertNotIn('active_portfolio_review', codes, 'true in-flight pending should still defer reviews')
+        self.assertIn('pending_transaction', codes)
+
+
+if __name__ == '__main__':
+    unittest.main()

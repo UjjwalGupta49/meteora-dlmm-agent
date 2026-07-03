@@ -47,7 +47,8 @@ ACTIVE_STATUSES = {
     "rebalance_add_intent",
     "rebalance_step_pending",
 }
-TERMINAL_STATUSES = {"confirmed", "failed", "simulation_failed", "pre_send_failed", "completed"}
+TERMINAL_STATUSES = {"confirmed", "failed", "simulation_failed", "pre_send_failed", "completed", "expired_dropped"}
+PENDING_UNKNOWN_EXPIRY_HOURS_DEFAULT = 6
 MAX_FUTURE_PACKET_MS = 30_000
 REQUIRED_TRADING_LIMITS = {
     "max_usd_per_position": (int, float),
@@ -233,6 +234,10 @@ def reconcile_pending():
                 item["status"] = "failed"
             elif status and status.get("confirmationStatus") in ("confirmed", "finalized"):
                 item["status"] = "confirmed"
+            elif status is None:
+                # searchTransactionHistory=True and still not found: the chain
+                # has no trace of this signature.
+                item["status"] = "not_found"
             else:
                 item["status"] = "unknown"
         record["signatures"] = signatures
@@ -263,8 +268,32 @@ def reconcile_pending():
             else:
                 record["status"] = "confirmed"
         elif signatures:
-            record["status"] = "partial" if confirmed else "unknown"
-            record["next_index"] = len(signatures)
+            all_not_found = all(item.get("status") == "not_found" for item in signatures)
+            expiry_hours = float(limits().get("pending_unknown_expiry_hours", PENDING_UNKNOWN_EXPIRY_HOURS_DEFAULT))
+            age_ms = int(time.time() * 1000) - int(record.get("created_at_ms") or 0)
+            if all_not_found and age_ms > expiry_hours * 3600 * 1000:
+                # Chain-definitive: blockhash lifetime is ~1-2 minutes; a
+                # signature absent from history hours later never landed and
+                # never can. Resolve instead of blocking forever.
+                record["status"] = "expired_dropped"
+                record["resolution"] = {
+                    "kind": "expired_dropped",
+                    "resolved_at_ms": int(time.time() * 1000),
+                    "detail": "all signatures not found via searchTransactionHistory after expiry window; transaction can no longer land",
+                    "human_review_recommended": True,
+                }
+                append_jsonl(Path("state/attention_queue.jsonl"), {
+                    "kind": "pending_expired_dropped",
+                    "ts_ms": int(time.time() * 1000),
+                    "idempotency_key": record.get("idempotency_key"),
+                    "action": record.get("action"),
+                    "pool": record.get("pool"),
+                    "position": record.get("position"),
+                    "note": "Dropped transaction auto-resolved by reconcile; verify position/wallet state at your convenience. Trading was not paused.",
+                })
+            else:
+                record["status"] = "partial" if confirmed else "unknown"
+                record["next_index"] = len(signatures)
 
         if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
             retained.append(record)
