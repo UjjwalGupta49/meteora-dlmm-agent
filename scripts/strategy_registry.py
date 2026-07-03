@@ -121,8 +121,12 @@ def summary():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--print-summary", action="store_true")
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(summary(), indent=2, sort_keys=True))
+    out = summary()
+    print(json.dumps(out, indent=2, sort_keys=True))
+    if args.check and out["registry_errors"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

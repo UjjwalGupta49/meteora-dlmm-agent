@@ -331,6 +331,7 @@
         "strong one-way trend across 1h/6h/24h horizons"
       ],
       "objective": "Neutral fee capture around active bin with Jupiter-balanced inventory; exists to answer the one-sided-vs-two-sided question with real outcomes.",
+      "thesis": "A balanced Spot position stays active at the bin through moves in either direction, so it can keep earning where a one-sided position goes economically dead. It pays for that with two-sided impermanent loss exposure.",
       "positive_evidence": [
         {
           "field": "source_disagreement_bps",
@@ -378,6 +379,7 @@
         "calm regime (chop premium absent)"
       ],
       "objective": "Test whether Bid-Ask shape out-earns Spot per dollar in choppy regimes on this pool.",
+      "thesis": "In ranging or choppy regimes, price repeatedly crosses the range edges where Bid-Ask concentrates liquidity, which can out-earn Spot per dollar. In trending regimes it underperforms and exits range faster.",
       "positive_evidence": [
         {
           "field": "fee_velocity_usd_per_hour",
