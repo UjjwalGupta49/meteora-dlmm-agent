@@ -48,7 +48,7 @@ Live trading learning mode (bootstrap/probe period is over):
 - If a close is observed, perform the compact post-close review in this same run; there is no post-trade cron.
 
 End of run:
-- Append compact decision/execution records via scripts/journal.py or direct JSONL.
+- Append the decision record via `python3 scripts/journal.py decisions --json '{...}'` only (schema_version 2 is enforced: enter/rebalance require strategy_id, side, bin_radius, prediction, invalidation_trigger; add a machine-checkable prediction_check {metric, op, value, horizon_hours} whenever possible). Do not append decision rows to logs/decisions.jsonl directly. Execution records continue as before.
 - Compactly update MEMORY.md; do not grow it as a transcript.
 - Use honcho_conclude only for repeated, high-confidence durable conclusions.
 - Return compact JSON with: action, rationale, data_used, risk_checks, execution_status, post_close_review, memory_update, next_watch.
