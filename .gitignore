@@ -16,6 +16,7 @@ research/*.jsonl
 research/experiments/
 research/market_trends.json
 research/strategy_scorecard.json
+research/rubric_report.json
 evals/outputs/
 evals/reports/
 

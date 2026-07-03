@@ -62,7 +62,8 @@ def cmd_il(args) -> dict:
 
 
 def cmd_rebalance(args) -> dict:
-    gas_usd = args.gas_sol * args.sol_price * args.tx_count
+    measured_cost_usd = getattr(args, 'measured_cost_usd', None)
+    gas_usd = measured_cost_usd if measured_cost_usd is not None else args.gas_sol * args.sol_price * args.tx_count
     slippage_usd = args.position_value * args.slippage_bps / 10_000
     cost = gas_usd + slippage_usd
     expected_fees = args.expected_fee_velocity * args.expected_active_hours
@@ -80,7 +81,8 @@ def cmd_rebalance(args) -> dict:
 
 
 def cmd_claim(args) -> dict:
-    gas_usd = args.gas_sol * args.sol_price
+    measured_cost_usd = getattr(args, 'measured_cost_usd', None)
+    gas_usd = measured_cost_usd if measured_cost_usd is not None else args.gas_sol * args.sol_price
     threshold = args.multiple * gas_usd
     return {
         'claimable_usd': args.claimable_usd,
@@ -112,12 +114,14 @@ def main() -> int:
     p.add_argument('--sol-price', type=float, default=150.0)
     p.add_argument('--tx-count', type=int, default=DEFAULT_TX_COUNT)
     p.add_argument('--slippage-bps', type=float, default=DEFAULT_SLIPPAGE_BPS)
+    p.add_argument('--measured-cost-usd', type=float)
 
     p = sub.add_parser('claim-check')
     p.add_argument('--claimable-usd', type=float, required=True)
     p.add_argument('--gas-sol', type=float, default=DEFAULT_GAS_SOL)
     p.add_argument('--sol-price', type=float, default=150.0)
     p.add_argument('--multiple', type=float, default=DEFAULT_CLAIM_MULTIPLE)
+    p.add_argument('--measured-cost-usd', type=float)
 
     args = ap.parse_args()
     fn = {'il': cmd_il, 'rebalance-check': cmd_rebalance, 'claim-check': cmd_claim}[args.cmd]

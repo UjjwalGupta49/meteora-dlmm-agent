@@ -50,6 +50,8 @@ ACTIVE_STATUSES = {
 TERMINAL_STATUSES = {"confirmed", "failed", "simulation_failed", "pre_send_failed", "completed", "expired_dropped"}
 PENDING_UNKNOWN_EXPIRY_HOURS_DEFAULT = 6
 MAX_FUTURE_PACKET_MS = 30_000
+DEFAULT_MAX_ECON_OOR_HOURS = 2.0
+DEFAULT_INVALIDATION_TRIGGER = "economically_out_of_range for more than 2 hours"
 REQUIRED_TRADING_LIMITS = {
     "max_usd_per_position": (int, float),
     "emergency_stop_path": str,
@@ -172,6 +174,83 @@ def save_pending(rows):
     os.chmod(ROOT / path, 0o600)
 
 
+def load_invalidation_registry():
+    path = ROOT / "state/invalidation_registry.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_invalidation_registry(registry):
+    write_json(Path("state/invalidation_registry.json"), registry)
+
+
+def upsert_invalidation_registry(position, pool, strategy_id, prediction, invalidation_trigger=None, opened_ms=None):
+    if not position:
+        return
+    registry = load_invalidation_registry()
+    prev = dict(registry.get(position) or {})
+    entry = {
+        "pool": pool,
+        "strategy_id": strategy_id,
+        "opened_ms": opened_ms or prev.get("opened_ms") or int(time.time() * 1000),
+        "prediction": prediction,
+        "invalidation_trigger": (invalidation_trigger or "").strip() or DEFAULT_INVALIDATION_TRIGGER,
+        "max_econ_oor_hours": float(prev.get("max_econ_oor_hours") or DEFAULT_MAX_ECON_OOR_HOURS),
+    }
+    if prev.get("econ_oor_since_ms") is not None:
+        entry["econ_oor_since_ms"] = prev["econ_oor_since_ms"]
+    registry[position] = entry
+    save_invalidation_registry(registry)
+
+
+def remove_invalidation_registry(position):
+    if not position:
+        return
+    registry = load_invalidation_registry()
+    if position not in registry:
+        return
+    del registry[position]
+    save_invalidation_registry(registry)
+
+
+def sync_invalidation_registry_from_record(record, result=None):
+    result = result or {}
+    action = record.get("action")
+    status = record.get("status")
+    step = record.get("step")
+    intent = record.get("intent") or {}
+    if action == "enter" and status == "confirmed":
+        position = record.get("new_position") or result.get("newPosition")
+        if position:
+            upsert_invalidation_registry(
+                position,
+                pool=record.get("pool") or intent.get("pool"),
+                strategy_id=intent.get("strategyId"),
+                prediction=intent.get("prediction"),
+                invalidation_trigger=intent.get("invalidationTrigger"),
+            )
+    elif action == "close" and status == "confirmed":
+        remove_invalidation_registry(record.get("position"))
+    elif action == "rebalance" and status == "rebalance_add_ready" and step == "add":
+        remove_invalidation_registry(record.get("position"))
+    elif action == "rebalance" and status == "completed":
+        position = record.get("new_position") or result.get("newPosition")
+        add = intent.get("rebalance_add") or {}
+        if position:
+            upsert_invalidation_registry(
+                position,
+                pool=add.get("pool") or record.get("pool"),
+                strategy_id=add.get("strategyId"),
+                prediction=add.get("prediction"),
+                invalidation_trigger=add.get("invalidationTrigger"),
+            )
+
+
 def execution_lock():
     lock_path = ROOT / "state/execution.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,12 +289,45 @@ def rpc_signature_status(signature):
     return (values.get("result", {}).get("value") or [None])[0]
 
 
+def transaction_fee_lamports(signature):
+    try:
+        values = rpc_call("getTransaction", [signature, {"maxSupportedTransactionVersion": 0, "encoding": "json"}])
+        fee = ((values.get("result") or {}).get("meta") or {}).get("fee")
+        if isinstance(fee, bool) or fee is None:
+            return None
+        return int(fee)
+    except Exception:
+        return None
+
+
 def archive_record(record, event="pending_terminal"):
     append_jsonl(Path("logs/executions.jsonl"), {"event": event, "record": record})
 
 
 def confirmed_signature_count(record):
     return sum(1 for item in record.get("signatures", []) if item.get("status") == "confirmed")
+
+
+def record_signature_entries(record):
+    for item in record.get("signatures", []) or []:
+        yield item
+    for step in (record.get("step_history") or {}).values():
+        for item in step.get("signatures", []) or []:
+            yield item
+
+
+def refresh_total_fee_lamports(record):
+    total = 0
+    found = False
+    for item in record_signature_entries(record):
+        fee = item.get("fee_lamports")
+        if isinstance(fee, bool) or not isinstance(fee, int):
+            continue
+        total += fee
+        found = True
+    if found:
+        record["total_fee_lamports"] = total
+    return total if found else None
 
 
 def reconcile_pending():
@@ -234,6 +346,11 @@ def reconcile_pending():
                 item["status"] = "failed"
             elif status and status.get("confirmationStatus") in ("confirmed", "finalized"):
                 item["status"] = "confirmed"
+                if "fee_lamports" not in item:
+                    try:
+                        item["fee_lamports"] = transaction_fee_lamports(signature)
+                    except Exception:
+                        item["fee_lamports"] = None
             elif status is None:
                 # searchTransactionHistory=True and still not found: the chain
                 # has no trace of this signature.
@@ -294,7 +411,9 @@ def reconcile_pending():
             else:
                 record["status"] = "partial" if confirmed else "unknown"
                 record["next_index"] = len(signatures)
+        refresh_total_fee_lamports(record)
 
+        sync_invalidation_registry_from_record(record)
         if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
             retained.append(record)
         elif record.get("status") in TERMINAL_STATUSES:
@@ -521,6 +640,59 @@ def update_intent(intent_id, **patch):
     raise RuntimeError("intent_not_found")
 
 
+def confirmed_result_signatures(result):
+    confirmed = []
+    statuses = result.get("signatureStatuses") or []
+    for index, signature in enumerate(result.get("signatures") or []):
+        status = statuses[index] if index < len(statuses) else None
+        if signature and (status == "confirmed" or result.get("confirmed")):
+            confirmed.append(signature)
+    signature = result.get("signature")
+    if signature and result.get("confirmed"):
+        confirmed.append(signature)
+    return list(dict.fromkeys(confirmed))
+
+
+def fees_for_confirmed_result(intent_id, signatures):
+    if not signatures:
+        return None
+    fees = {}
+    target = set(signatures)
+    changed = False
+    if intent_id:
+        try:
+            rows = pending()
+            for index, record in enumerate(rows):
+                if record.get("idempotency_key") != intent_id:
+                    continue
+                for item in record_signature_entries(record):
+                    signature = item.get("signature")
+                    if signature not in target or item.get("status") != "confirmed":
+                        continue
+                    if "fee_lamports" not in item:
+                        item["fee_lamports"] = transaction_fee_lamports(signature)
+                        changed = True
+                    fees[signature] = item.get("fee_lamports")
+                refresh_total_fee_lamports(record)
+                rows[index] = record
+                if changed:
+                    save_pending(rows)
+                break
+        except Exception:
+            pass
+    for signature in signatures:
+        if signature not in fees:
+            fees[signature] = transaction_fee_lamports(signature)
+    total = 0
+    found = False
+    for fee in fees.values():
+        if isinstance(fee, bool) or not isinstance(fee, int):
+            continue
+        total += fee
+        found = True
+    return total if found else None
+
+
 def run_helper(mode, payload):
     process = subprocess.run(
         ["node", str(ROOT / "scripts/execution_helper.cjs"), mode],
@@ -542,6 +714,8 @@ def run_helper(mode, payload):
 
 def record_result(action, result, payload):
     safe_result = {key: value for key, value in result.items() if key not in ("signedTransaction", "transaction")}
+    confirmed_signatures = confirmed_result_signatures(result)
+    fee_lamports = fees_for_confirmed_result(payload.get("intentId"), confirmed_signatures)
     append_jsonl(
         Path("logs/executions.jsonl"),
         {
@@ -551,6 +725,7 @@ def record_result(action, result, payload):
             "submitted": bool(result.get("submitted")),
             "confirmed": bool(result.get("confirmed")),
             "intent_id": payload.get("intentId"),
+            "fee_lamports": fee_lamports,
         },
     )
 
@@ -628,6 +803,8 @@ def add_enter_arguments(parser):
     parser.add_argument("--strategy-id", default="")
     parser.add_argument("--prediction", default="",
                         help="falsifiable expectation this entry is betting on; graded by reflection")
+    parser.add_argument("--invalidation-trigger", default="",
+                        help="explicit invalidation rule recorded for deterministic watcher enforcement")
     parser.add_argument("--pool", required=True)
     parser.add_argument("--total-x-amount", required=True)
     parser.add_argument("--total-y-amount", required=True)
@@ -684,6 +861,10 @@ def execute_with_intent(mode, action, payload, intent_id):
     if payload.get("positionSyncWarning"):
         result.setdefault("warnings", []).append(payload["positionSyncWarning"])
     record_result(action, result, payload)
+    if intent_id:
+        record = next((row for row in pending() if row.get("idempotency_key") == intent_id), None)
+        if record:
+            sync_invalidation_registry_from_record(record, result)
     archive_terminal_intent(intent_id)
     return result
 
@@ -774,6 +955,7 @@ def main():
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps, "submit": bool(args.submit),
                 "strategyId": (args.strategy_id or "").strip() or None,
                 "prediction": (args.prediction or "").strip() or None,
+                "invalidationTrigger": (args.invalidation_trigger or "").strip() or None,
                 "pendingPath": str(ROOT / "state/pending_transactions.json"),
             }
             if attribution_note:
@@ -812,6 +994,7 @@ def main():
                 "pool": args.pool, "totalXAmount": str(total_x), "totalYAmount": str(total_y),
                 "strategyId": (args.strategy_id or "").strip() or None,
                 "prediction": (args.prediction or "").strip() or None,
+                "invalidationTrigger": (args.invalidation_trigger or "").strip() or None,
                 "minBinId": args.min_bin_id, "maxBinId": args.max_bin_id, "binRadius": args.bin_radius,
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps,
             }

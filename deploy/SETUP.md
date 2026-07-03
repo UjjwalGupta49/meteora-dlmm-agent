@@ -44,6 +44,11 @@ Copy the captured configuration over each fresh profile:
   (quota guard, learning-artifact refresh, health alerts, trade-decision trigger).
   It hardcodes the trade-decision cron job id (`TRADE_DECISION_JOB_ID`); update it
   after recreating the cron jobs below.
+- `deploy/hermes/profiles/shared/learning_watch.py` →
+  `~/.hermes/profiles/{meteoraresearch,meteoralab,meteorareflect}/scripts/` — shared
+  **learning wrapper** (quota guard, jobs.json due check, detached LLM trigger).
+  Add it to Hermes cron as `--script learning_watch.py`; it derives the profile
+  from its installed profile scripts path and supplies the documented job defaults.
 
 ### Skills
 
@@ -71,9 +76,12 @@ surface) is loaded from the workspace; no copy needed.
 |----------------|------------------------|-------------------------|------|
 | meteoratrader  | meteora-market-watch   | `*/5 * * * *`           | `no_agent` script (`market_watch.py` wrapper) |
 | meteoratrader  | meteora-trade-decision | disabled / event-fired  | LLM, fired by the wrapper via `hermes cron resume+run` |
-| meteorareflect | meteora-reflection     | `0 */12 * * *`          | LLM |
-| meteoraresearch| meteora-research-scout | `0 */6 * * *`           | LLM |
-| meteoralab     | meteora-feature-lab    | `30 */6 * * *`          | LLM |
+| meteoraresearch| meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`) |
+| meteoraresearch| meteora-research-scout | disabled / event-fired  | LLM, fired by `learning_watch.py` via `hermes cron run` |
+| meteoralab     | meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`) |
+| meteoralab     | meteora-feature-lab    | disabled / event-fired  | LLM, fired by `learning_watch.py` via `hermes cron run` |
+| meteorareflect | meteora-learning-watch | `0 * * * *`             | `no_agent` script (`learning_watch.py`) |
+| meteorareflect | meteora-reflection     | disabled / event-fired  | LLM, fired by `learning_watch.py` via `hermes cron run` |
 
 Recreate them with `hermes --profile <p> cron add ...` using the prompts embedded
 in the captured JSON (the `prompt` field is the full job instruction; the

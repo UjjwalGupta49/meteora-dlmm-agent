@@ -27,17 +27,10 @@ def sort_ts(row):
     pkt=(row.get('packet') or row) if isinstance(row,dict) else {}
     return pkt.get('ts_ms') if valid_ts(pkt.get('ts_ms')) else 0
 
-def replay_cooldown(reasons, policy, packet_ts_ms, seen):
-    cooldown_ms=int(policy.get('cooldown_seconds') or 0)*1000; kept=[]
-    for reason in reasons:
-        key=mw.fingerprint(reason); last=seen.get(key); exempt=reason.get('cooldown_exempt') or reason.get('severity')=='critical'
-        if exempt or cooldown_ms==0 or last is None or packet_ts_ms-last>=cooldown_ms:
-            kept.append(reason); seen[key]=packet_ts_ms
-    return kept
 def eval_policy(rs, policy, limits):
     mw.validate_policy(policy)
     counts={'snapshots':0,'wakes':0,'non_wakes':0,'reasons':{},'malformed':0}
-    seen={}
+    cooldown_state={}
     ordered=sorted(rs,key=sort_ts)
     for r in ordered:
         if not isinstance(r,dict): counts['malformed']+=1; continue
@@ -48,7 +41,7 @@ def eval_policy(rs, policy, limits):
         except Exception:
             counts['malformed']+=1; continue
         counts['snapshots']+=1
-        reasons=replay_cooldown(ev.get('reasons') or [],policy,int(pkt.get('ts_ms') or 0),seen)
+        reasons, _, cooldown_state=mw.apply_cooldown(ev.get('reasons') or [],policy,int(pkt.get('ts_ms') or 0),cooldown_state)
         if reasons: counts['wakes']+=1
         else: counts['non_wakes']+=1
         for reason in reasons:
