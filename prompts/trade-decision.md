@@ -4,7 +4,7 @@ You are running a wake-triggered live Meteora HYPE/USDC decision. Follow .hermes
 
 At start:
 1. If a honcho_search tool is available, call it for relevant Meteora lessons; otherwise skip silently (never fabricate results).
-2. Read research/strategy_scorecard.json first (own-outcome evidence: fee yields by side/strategy, active-time, equity vs hold benchmarks). Then read MEMORY.md, config/trading_limits.json, config/feature_registry.json, config/strategy_registry.json, research/experiments/latest_feature_lab.json if present, research/candidates.jsonl if present, research/trade_recommendations.jsonl if present, state/latest_wake_evaluation.json, state/latest_market_packet.json, state/open_positions.json, and state/pending_transactions.json.
+2. Read research/strategy_scorecard.json and research/market_trends.json first (own-outcome evidence: fee yields by side/strategy, active-time, equity vs hold benchmarks). Then read MEMORY.md, config/trading_limits.json, config/feature_registry.json, config/strategy_registry.json, research/experiments/latest_feature_lab.json if present, research/candidates.jsonl if present, research/trade_recommendations.jsonl if present, state/latest_wake_evaluation.json, state/latest_market_packet.json, state/open_positions.json, and state/pending_transactions.json.
 3. Load additional installed skills only when needed: Meteora concepts/SDK, strategies, Jupiter token stats, Jupiter, or Solana Kit.
 
 Decision set: enter, hold, close, rebalance, claim_fees, swap, no_action.
@@ -73,3 +73,5 @@ Inventory decision (one-sided vs two-sided):
 Decision-log requirements for learning:
 - Every enter/rebalance decision must record: strategy_id, side (one_sided_usdc/one_sided_hype/two_sided), bin_radius, thesis classification, and invalidation trigger. The position ledger joins on these to grade outcomes; missing fields make the trade unlearnable.
 - Judge open positions primarily on position_fee_velocity and active-at-bin status, not pool-level fee velocity. Pool fee velocity is opportunity context; it is not evidence that OUR positions are earning.
+
+Strategy menu: config/strategy_registry.json now includes two_sided_spot_lp and bid_ask_volatility_lp alongside the existing strategies. Choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value when gates are clean.

@@ -18,3 +18,5 @@ Strategy learning source of truth: load/use the `meteora-strategy-system` skill.
 Ground truth: also read `history/position_ledger.jsonl` and `research/strategy_scorecard.json`.
 When ledger evidence and snapshot-replay evidence disagree, trust the ledger (it reflects real
 positions, fees, and range behavior) and say so in the output.
+
+Trend context: `research/market_trends.json` summarizes multi-horizon price/fee/volatility/volume behavior — use it to sanity-check whether a promoted predicate reflects a persistent pattern or one regime's artifact.

@@ -334,7 +334,94 @@
       },
       "thesis": "A negative recent return is not automatically bad. It can be an entry setup if evidence suggests stabilization and range economics are acceptable.",
       "version": 2
+    },
+    {
+      "behavior": [
+        "shape_inventory_toward_50_50_via_jupiter_when_quote_quality_acceptable",
+        "width_from_market_trends_volatility_regime_evidence",
+        "record_strategy_id_side_radius_and_invalidation_in_decision_log"
+      ],
+      "display_name": "Two-sided Spot LP (coverage candidate)",
+      "enabled": true,
+      "entry_lens": "balanced_spot_when_no_strong_trend_and_gates_clean",
+      "exit_learning_policy": "Invalidation: economically OOR > 2h, or vol regime jumps above the width the entry was sized for. Grade in scorecard by strategy_id.",
+      "id": "two_sided_spot_lp",
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "strong one-way trend across 1h/6h/24h horizons"
+      ],
+      "objective": "Neutral fee capture around active bin with Jupiter-balanced inventory; exists to answer the one-sided-vs-two-sided question with real outcomes.",
+      "positive_evidence": [
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        },
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Use research/market_trends.json volatility_regime_now.suggested_bin_radius_candidates as evidence; record chosen radius and regime percentile.",
+        "strategy_type": "SpotBalanced"
+      },
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "Full per-position cap allowed; the strategy is conservative by shape, not by size."
+      },
+      "source": "operator_discovery_upgrade_20260703"
+    },
+    {
+      "behavior": [
+        "enter_only_when_vol_regime_normal_or_volatile_and_multi_horizon_returns_disagree_in_sign",
+        "balanced_inventory_preferred",
+        "record_strategy_id_side_radius_and_invalidation_in_decision_log"
+      ],
+      "display_name": "Bid-Ask chop/volatility LP (research candidate)",
+      "enabled": true,
+      "entry_lens": "bid_ask_in_chop_only_never_in_trend",
+      "exit_learning_policy": "Invalidation: two consecutive same-direction material_price_move wakes, or economically OOR > 1h.",
+      "id": "bid_ask_volatility_lp",
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "clean trend across horizons",
+        "calm regime (chop premium absent)"
+      ],
+      "objective": "Test whether Bid-Ask shape out-earns Spot per dollar in choppy regimes on this pool.",
+      "positive_evidence": [
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Same volatility-evidence process as two_sided_spot_lp; note BidAsk concentrates at edges so effective width matters more.",
+        "strategy_type": "BidAsk"
+      },
+      "sizing": {
+        "default_max_usd": 125,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "Advisory half-size until the card has 3 graded outcomes; hard cap unchanged."
+      },
+      "source": "operator_discovery_upgrade_20260703"
     }
   ],
-  "updated_at_ms": 1783074329207
+  "updated_at_ms": 1783076510225
 }

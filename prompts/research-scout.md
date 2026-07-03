@@ -15,7 +15,7 @@ Required behavior:
 Strategy learning source of truth: load/use the `meteora-strategy-system` skill. Patch the skill/reference strategy cards first, then sync `config/strategy_registry.json` for scripts/evals.
 
 
-Own-outcome first: read `research/strategy_scorecard.json` before external research. The most
+Own-outcome first: read `research/strategy_scorecard.json` and `research/market_trends.json` (multi-horizon price/fee/volatility/volume trends, fee timing by hour, current vol regime) before external research. Then pick 1-2 OPEN questions from `research/questions.md`, answer them, record findings inline, and convert answers into predicate candidates, strategy proposals, or card edits. The most
 valuable research questions come from our own ledger (e.g. why positions sat economically
 out-of-range, which bin widths earned best). Rotate through open questions and record which
 source answered what, so source quality becomes learnable.

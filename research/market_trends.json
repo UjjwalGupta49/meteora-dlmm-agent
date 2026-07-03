@@ -1,0 +1,129 @@
+{
+ "all_time": {
+  "avg_abs_ret_5m_bps": 8.03,
+  "disagreement_avg_bps": 6.31,
+  "fee_velocity_avg": 708.11,
+  "fee_velocity_trend_ratio": 0.881,
+  "price_first": 63.252338,
+  "price_high": 68.978678,
+  "price_last": 68.872661,
+  "price_low": 59.376412,
+  "price_return_pct": 8.886,
+  "realized_vol_5m_bps": 12.33,
+  "snapshots": 2424,
+  "volume_growth_avg": 0.187
+ },
+ "fee_timing": {
+  "avg_fee_velocity_by_hour": {
+   "0": 626.0,
+   "1": 961.8,
+   "10": 650.4,
+   "11": 548.4,
+   "12": 609.0,
+   "13": 1187.5,
+   "14": 1294.2,
+   "15": 995.0,
+   "16": 721.8,
+   "17": 760.5,
+   "18": 868.9,
+   "19": 589.4,
+   "2": 637.3,
+   "20": 709.4,
+   "21": 620.4,
+   "22": 739.9,
+   "23": 674.5,
+   "3": 483.8,
+   "4": 476.7,
+   "5": 469.0,
+   "6": 609.4,
+   "7": 509.7,
+   "8": 521.8,
+   "9": 602.1
+  },
+  "best_hours_utc": [
+   "14",
+   "13",
+   "15",
+   "1"
+  ],
+  "worst_hours_utc": [
+   "7",
+   "3",
+   "4",
+   "5"
+  ]
+ },
+ "generated_at_ms": 1783076531902,
+ "horizons": {
+  "1h": {
+   "avg_abs_ret_5m_bps": 7.95,
+   "disagreement_avg_bps": 6.25,
+   "fee_velocity_avg": 672.57,
+   "fee_velocity_trend_ratio": 1.839,
+   "price_first": 67.778514,
+   "price_high": 68.978678,
+   "price_last": 68.872661,
+   "price_low": 67.778514,
+   "price_return_pct": 1.614,
+   "realized_vol_5m_bps": 9.59,
+   "snapshots": 15,
+   "volume_growth_avg": 0.247
+  },
+  "24h": {
+   "avg_abs_ret_5m_bps": 6.31,
+   "disagreement_avg_bps": 5.5,
+   "fee_velocity_avg": 592.72,
+   "fee_velocity_trend_ratio": 0.605,
+   "price_first": 64.255468,
+   "price_high": 68.978678,
+   "price_last": 68.872661,
+   "price_low": 64.255468,
+   "price_return_pct": 7.186,
+   "realized_vol_5m_bps": 9.59,
+   "snapshots": 291,
+   "volume_growth_avg": 0.155
+  },
+  "6h": {
+   "avg_abs_ret_5m_bps": 5.89,
+   "disagreement_avg_bps": 6.5,
+   "fee_velocity_avg": 498.2,
+   "fee_velocity_trend_ratio": 1.196,
+   "price_first": 66.705961,
+   "price_high": 68.978678,
+   "price_last": 68.872661,
+   "price_low": 66.705961,
+   "price_return_pct": 3.248,
+   "realized_vol_5m_bps": 7.77,
+   "snapshots": 75,
+   "volume_growth_avg": 0.168
+  },
+  "72h": {
+   "avg_abs_ret_5m_bps": 7.22,
+   "disagreement_avg_bps": 5.46,
+   "fee_velocity_avg": 699.88,
+   "fee_velocity_trend_ratio": 0.753,
+   "price_first": 66.013696,
+   "price_high": 68.978678,
+   "price_last": 68.872661,
+   "price_low": 62.094626,
+   "price_return_pct": 4.331,
+   "realized_vol_5m_bps": 10.93,
+   "snapshots": 863,
+   "volume_growth_avg": 0.165
+  }
+ },
+ "how_to_use": "Research surface for trends: compare horizons for direction (e.g. 1h vs 24h fee trend), use fee_timing for when fees actually happen, use volatility_regime_now for range-width evidence. Cite specific numbers in decisions and proposals.",
+ "snapshots_total": 2424,
+ "span_hours": 199.9,
+ "volatility_regime_now": {
+  "current_1h_vol_5m_bps": 9.23,
+  "note": "Heuristic evidence for range width, not a rule; executor gates and live context decide.",
+  "percentile_vs_72h": 59.7,
+  "regime": "normal",
+  "suggested_bin_radius_candidates": [
+   15,
+   20,
+   25
+  ]
+ }
+}

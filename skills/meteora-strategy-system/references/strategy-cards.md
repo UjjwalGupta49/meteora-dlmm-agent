@@ -86,3 +86,49 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Current learned note**
 - Do not reject solely because price is down. Explicitly classify whether the weakness is controlled/stabilizing or still avoid.
+
+
+## two_sided_spot_lp
+
+**Status:** candidate strategy (added 2026-07-03 from ledger coverage gap — zero two-sided HYPE positions existed, so the one-sided-vs-two-sided question was unanswerable).
+
+**Objective:** Neutral fee capture around the active bin with balanced HYPE/USDC inventory shaped via Jupiter swap before entry.
+
+**Thesis:** A balanced Spot position stays active-at-bin through moves in either direction, so it keeps earning where a one-sided position goes economically dead. It pays for that with two-sided IL exposure.
+
+**Entry**
+- Shape inventory to roughly 50/50 via Jupiter (quote quality, price impact, and SOL reserve permitting) before opening.
+- Width from volatility evidence: use `research/market_trends.json` `volatility_regime_now.suggested_bin_radius_candidates`; record the chosen radius and the regime percentile in the decision log.
+- Prefer when `fee_velocity_trend_ratio` (1h vs 24h horizons) is flat-to-rising and no strong one-way trend (|24h price_return_pct| small relative to realized vol).
+
+**Exit / management**
+- Invalidation: economically out of range > 2h, or realized vol regime jumps to `volatile` while position width was sized for `calm`.
+- Compare own `position_fee_velocity` against pool fee velocity share; persistent underearning while in range is evidence the width or pool is wrong.
+
+**Outcome evidence:** none yet — this card exists to generate it. Grade every position tagged `two_sided_spot_lp` in the scorecard.
+
+## bid_ask_volatility_lp
+
+**Status:** candidate strategy (added 2026-07-03; untested — research card, sized conservatively).
+
+**Objective:** Capture chop/volatility fees with a Bid-Ask (edges-weighted) shape instead of Spot, per Meteora's documented strategy set.
+
+**Thesis:** In ranging/choppy regimes, price repeatedly crosses the range edges where Bid-Ask concentrates liquidity, out-earning Spot per dollar; in trending regimes it underperforms and exits range faster.
+
+**Entry**
+- Only when `volatility_regime_now.regime` is `normal`/`volatile` AND multi-horizon price returns disagree in sign (chop evidence), never in a clean trend.
+- StrategyType BidAsk (executor supports strategy parameter); balanced inventory preferred; half the usual size until the card has outcome evidence (advisory cap $125).
+
+**Exit / management**
+- Invalidation: two consecutive same-direction `material_price_move` wakes (trend emerging), or economically out of range > 1h.
+
+**Outcome evidence:** none yet. First goal is 3 graded positions to compare against `two_sided_spot_lp` and one-sided entries in the scorecard.
+
+## How to discover a new strategy (the discovery loop)
+
+1. **Observe:** read `research/market_trends.json` (price/fee/vol/volume trends, fee timing, regime), `research/strategy_scorecard.json` (what our capital actually earned), and the ledger. Anomalies and coverage gaps are strategy seeds.
+2. **Hypothesize:** write the idea down as either (a) a predicate candidate in `research/candidates.jsonl` (machine-testable market claim) or (b) a strategy proposal in `research/strategy_proposals.jsonl` (behavioral claim). Use web research to steal shapes that work elsewhere (Meteora docs list Spot/Curve/Bid-Ask and single-sided DCA variants).
+3. **Test:** feature lab scores predicates against history; replay tests wake-policy implications; eval cases cover decision behavior.
+4. **Trial:** add a conservative strategy card + registry entry; tag live entries with the strategy_id so the ledger can grade them. Small size until evidence exists.
+5. **Grade:** scorecard aggregates by strategy_id automatically. Reflection compares cards head-to-head.
+6. **Promote or retire:** repeated positive evidence -> raise the card's advisory size and mention it in MEMORY validated lessons; repeated negative evidence -> mark the card retired with the refuting numbers. Never delete the card; failed experiments are knowledge.
