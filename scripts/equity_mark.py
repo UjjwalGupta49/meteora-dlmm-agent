@@ -10,11 +10,15 @@ Benchmarks are computed against a persisted inception baseline
 (state/equity_baseline.json, created on first run):
   bench_hold_usdc  — capital parked in USDC (constant)
   bench_hold_5050  — half USDC, half HYPE bought at inception price
+  bench_passive_lp — wide two-sided LP opened once at inception, never touched
 This gives every LLM job a one-line answer to "are we beating doing nothing?"
 """
 from __future__ import annotations
-import argparse, json, os, time
+import argparse, json, math, os, time
 from pathlib import Path
+
+PASSIVE_LP_RANGE_LOW = 0.75
+PASSIVE_LP_RANGE_HIGH = 1.33
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,17 +62,69 @@ def compute_mark(packet: dict) -> dict | None:
     }
 
 
+def passive_lp_value(b_total: float, r: float) -> float:
+    """Wide-range LP mark via constant-product IL proxy: b_total * 2√r/(1+r)."""
+    if r < PASSIVE_LP_RANGE_LOW:
+        boundary = b_total * (2 * math.sqrt(PASSIVE_LP_RANGE_LOW)) / (1 + PASSIVE_LP_RANGE_LOW)
+        return boundary * r / PASSIVE_LP_RANGE_LOW
+    if r > PASSIVE_LP_RANGE_HIGH:
+        return b_total * (2 * math.sqrt(PASSIVE_LP_RANGE_HIGH)) / (1 + PASSIVE_LP_RANGE_HIGH)
+    return b_total * (2 * math.sqrt(r)) / (1 + r)
+
+
+def ensure_passive_lp_baseline(baseline: dict, mark: dict) -> dict:
+    baseline = dict(baseline)
+    if 'passive_lp_fees_usd' not in baseline:
+        baseline['passive_lp_fees_usd'] = 0.0
+    if 'passive_lp_last_ts_ms' not in baseline:
+        baseline['passive_lp_last_ts_ms'] = baseline.get('inception_ts_ms', mark['ts_ms'])
+    return baseline
+
+
+def pool_tvl_usd(packet: dict) -> float | None:
+    pools = (packet.get('derived') or {}).get('pools') or []
+    if not pools:
+        return None
+    best = max(pools, key=lambda p: float(p.get('tvl_usd') or 0))
+    tvl = float(best.get('tvl_usd') or 0)
+    return tvl if tvl > 0 else None
+
+
+def accrue_passive_lp_fees(baseline: dict, packet: dict, mark: dict) -> dict:
+    baseline = ensure_passive_lp_baseline(baseline, mark)
+    b_price = float(baseline['hype_price_usd'])
+    price = mark['hype_price_usd']
+    r = price / b_price if b_price > 0 else 1.0
+    ts = mark['ts_ms']
+    last_ts = int(baseline['passive_lp_last_ts_ms'])
+    if ts > last_ts and PASSIVE_LP_RANGE_LOW <= r <= PASSIVE_LP_RANGE_HIGH:
+        hours = (ts - last_ts) / 3_600_000.0
+        tvl = pool_tvl_usd(packet)
+        fee_vel = float(((packet.get('derived') or {}).get('fee_generation') or {})
+                        .get('fee_velocity_usd_per_hour') or 0)
+        if tvl and fee_vel > 0:
+            share = float(baseline['total_usd']) / tvl
+            baseline['passive_lp_fees_usd'] = float(baseline['passive_lp_fees_usd']) + fee_vel * share * hours
+    if ts >= last_ts:
+        baseline['passive_lp_last_ts_ms'] = ts
+    return baseline
+
+
 def with_benchmarks(mark: dict, baseline: dict) -> dict:
+    baseline = ensure_passive_lp_baseline(baseline, mark)
     b_total = float(baseline['total_usd'])
     b_price = float(baseline['hype_price_usd'])
     price_ratio = mark['hype_price_usd'] / b_price if b_price > 0 else 1.0
     bench_usdc = b_total
     bench_5050 = b_total / 2.0 + (b_total / 2.0) * price_ratio
+    bench_passive = passive_lp_value(b_total, price_ratio) + float(baseline['passive_lp_fees_usd'])
     mark = dict(mark)
     mark['bench_hold_usdc'] = round(bench_usdc, 4)
     mark['bench_hold_5050'] = round(bench_5050, 4)
+    mark['bench_passive_lp'] = round(bench_passive, 4)
     mark['pnl_vs_usdc'] = round(mark['total_usd'] - bench_usdc, 4)
     mark['pnl_vs_5050'] = round(mark['total_usd'] - bench_5050, 4)
+    mark['pnl_vs_passive_lp'] = round(mark['total_usd'] - bench_passive, 4)
     return mark
 
 
@@ -91,9 +147,11 @@ def backfill(history_path: Path, baseline_path: Path, out_path: Path, min_interv
         if baseline is None:
             baseline = {'inception_ts_ms': mark['ts_ms'], 'total_usd': mark['total_usd'],
                         'hype_price_usd': mark['hype_price_usd'], 'sol_balance': mark['sol_balance'],
+                        'passive_lp_fees_usd': 0.0, 'passive_lp_last_ts_ms': mark['ts_ms'],
                         'note': 'backfilled from first valid history snapshot'}
         if mark['ts_ms'] - last_ts < min_interval_ms:
             continue
+        baseline = accrue_passive_lp_fees(baseline, packet or {}, mark)
         rows_out.append(with_benchmarks(mark, baseline))
         last_ts = mark['ts_ms']
     if baseline is None:
@@ -137,8 +195,14 @@ def main() -> int:
     if not isinstance(baseline, dict) or 'total_usd' not in baseline:
         baseline = {'inception_ts_ms': mark['ts_ms'], 'total_usd': mark['total_usd'],
                     'hype_price_usd': mark['hype_price_usd'], 'sol_balance': mark['sol_balance'],
+                    'passive_lp_fees_usd': 0.0, 'passive_lp_last_ts_ms': mark['ts_ms'],
                     'note': 'auto-created at first equity mark; edit only with operator approval'}
         write_json(baseline_path, baseline)
+    else:
+        baseline = ensure_passive_lp_baseline(baseline, mark)
+
+    baseline = accrue_passive_lp_fees(baseline, packet, mark)
+    write_json(baseline_path, baseline)
 
     row = with_benchmarks(mark, baseline)
 
