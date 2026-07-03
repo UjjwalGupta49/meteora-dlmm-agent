@@ -51,5 +51,5 @@
 - Equity through 2026-07-03: $1,178.75 total, +$59.62 vs hold-USDC, +$20.24 vs 50/50 since Jun 25.
 
 ## Model routing (2026-07-03 operator update)
-- Role-based routing: trader/lab/research profiles run xai grok-4.20-0309-reasoning (reasoning_effort high) with openai-codex gpt-5.5 as automatic fallback; reflection runs gpt-5.5 with grok fallback. Rationale: high-frequency gate-bounded operator work goes to the cheap model; the low-frequency teacher (reflection: grading, policy edits, strategy-card changes) gets the strong model and audits the operator after the fact.
+- Role-based routing: trader/lab/research profiles run xai grok-build-0.1 (Composer 2.5 via grok build) (reasoning_effort high) with openai-codex gpt-5.5 as automatic fallback; reflection runs gpt-5.5 with grok fallback. Rationale: high-frequency gate-bounded operator work goes to the cheap model; the low-frequency teacher (reflection: grading, policy edits, strategy-card changes) gets the strong model and audits the operator after the fact.
 - Hermes fallback chains trigger per-turn on 429/5xx, so either provider outage degrades gracefully instead of stopping trading. Watcher quota guard now suppresses triggers only when ALL providers are exhausted.
