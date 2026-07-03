@@ -1,0 +1,54 @@
+{
+  "jobs": [
+    {
+      "base_url": null,
+      "context_from": null,
+      "created_at": "2026-06-23T12:43:38.887442+00:00",
+      "deliver": "local",
+      "enabled": true,
+      "enabled_toolsets": [
+        "terminal",
+        "file",
+        "web",
+        "skills",
+        "memory"
+      ],
+      "fire_claim": null,
+      "id": "8e9c111efdb3",
+      "last_delivery_error": null,
+      "last_error": "RuntimeError: HTTP 429: The usage limit has been reached",
+      "last_run_at": "2026-07-03T18:00:37.284595+00:00",
+      "last_status": "error",
+      "model": null,
+      "name": "meteora-research-scout",
+      "next_run_at": "2026-07-04T00:00:00+00:00",
+      "no_agent": false,
+      "origin": null,
+      "paused_at": null,
+      "paused_reason": null,
+      "prompt": "Work in /root/meteora-agent. You are the real Hermes Meteora research scout profile; do not behave like a script-only watchdog. The attached script output is source-discovery context from research_scout.py, not the whole job. Read prompts/research-scout.md and follow it. Read research/SCHEMAS.md, config/strategy_registry.json, config/feature_registry.json, research/candidates.jsonl, research/strategy_proposals.jsonl, research/trade_recommendations.jsonl, and state/latest_market_packet.json if present. Use public web research when useful. Produce structured strategy proposals or research-only/monitor recommendations; never submit transactions, never read private keys, never weaken trading limits. Return compact JSON. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
+      "provider": null,
+      "repeat": {
+        "completed": 42,
+        "times": null
+      },
+      "schedule": {
+        "display": "0 */6 * * *",
+        "expr": "0 */6 * * *",
+        "kind": "cron"
+      },
+      "schedule_display": "0 */6 * * *",
+      "script": "research_scout.py",
+      "skill": "meteora-strategy-system",
+      "skills": [
+        "meteora-strategy-system",
+        "meteora-strategies",
+        "meteora-lp",
+        "binance-spot-api"
+      ],
+      "state": "scheduled",
+      "workdir": "/root/meteora-agent"
+    }
+  ],
+  "updated_at": "2026-07-03T18:00:37.285462+00:00"
+}

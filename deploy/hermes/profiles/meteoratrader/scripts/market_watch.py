@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""meteoratrader cron wrapper: runs the repo watcher, then decides whether the
+LLM trade-decision job is worth invoking.
+
+Additions over the original wrapper (2026-07-03 self-learning update):
+1. Quota guard — when every Codex account is exhausted (auth.json
+   codex_usage.limit_reached / last_status exhausted), skip the LLM trigger:
+   the attempt would 429 anyway. Fail-open: any parse problem means schedule
+   normally. Suppressed wakes are logged and re-fire naturally once quota
+   returns because wake conditions persist.
+2. Learning-artifact refresh — after each watcher tick, rebuild the position
+   ledger, equity mark, and strategy scorecard (deterministic local scripts).
+3. Health alerts via scripts/notify.py (no-op until TELEGRAM_BOT_TOKEN and
+   TELEGRAM_CHAT_ID exist in /root/.hermes/.env): quota exhausted, decision
+   layer down while positions are open, stuck manual-review pending.
+"""
+from __future__ import annotations
+
+import json
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path('/root/meteora-agent')
+PROFILE = 'meteoratrader'
+TRADE_DECISION_JOB_ID = 'a9b6df1b9a2c'
+TRIGGER_LOG = ROOT / 'logs' / 'watcher_triggers.jsonl'
+RUNNER_LOG = ROOT / 'logs' / 'watcher_trigger_runner.log'
+TRIGGER_LOCK = ROOT / 'state' / 'trade_decision_trigger.lock'
+AUTH_JSON = Path('/root/.hermes/auth.json')
+DELAY_SECONDS = 20
+DECISION_DOWN_ALERT_AFTER_MS = 3 * 3600 * 1000
+STUCK_PENDING_ALERT_AFTER_MS = 6 * 3600 * 1000
+
+
+def append_trigger_log(row: dict) -> None:
+    TRIGGER_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with TRIGGER_LOG.open('a') as f:
+        f.write(json.dumps(row, sort_keys=True, separators=(',', ':')) + '\n')
+
+
+def notify(event: str, message: str, dedupe_key: str, min_interval_seconds: int) -> None:
+    try:
+        subprocess.run(
+            ['python3', 'scripts/notify.py', '--event', event, '--message', message,
+             '--dedupe-key', dedupe_key, '--min-interval-seconds', str(min_interval_seconds)],
+            cwd=str(ROOT), capture_output=True, timeout=30,
+        )
+    except Exception:
+        pass
+
+
+def codex_quota_exhausted() -> bool:
+    """True only when EVERY provider pool has all accounts positively marked
+    over-limit. The trader runs on xai-oauth with openai-codex as the Hermes
+    fallback chain, so a single healthy account anywhere means the trigger is
+    worth attempting."""
+    try:
+        auth = json.loads(AUTH_JSON.read_text())
+        pools = auth.get('credential_pool') or {}
+        if not pools:
+            return False
+        saw_account = False
+        for accounts in pools.values():
+            for acct in accounts or []:
+                saw_account = True
+                usage = acct.get('codex_usage') or {}
+                limit_reached = bool(usage.get('limit_reached'))
+                exhausted = acct.get('last_status') == 'exhausted'
+                if not (limit_reached or exhausted):
+                    return False  # at least one account somewhere looks usable
+        return saw_account
+    except Exception:
+        return False  # fail-open: never block trading on a parse error
+
+
+HEAVY_REFRESH_INTERVAL_S = 30 * 60  # ledger/trends parse full snapshot history
+
+
+def _stale(path: Path, max_age_s: int) -> bool:
+    try:
+        return time.time() - path.stat().st_mtime > max_age_s
+    except Exception:
+        return True
+
+
+def refresh_learning_artifacts() -> None:
+    # Cheap every tick (read only the latest packet / small files); heavy
+    # history-parsers at most every 30 min. The heavy per-tick parses of a
+    # 67MB file contributed to OOM kills on this 2GB box (2026-07-03).
+    cmds = [
+        ['python3', 'scripts/compact_features.py'],
+        ['python3', 'scripts/equity_mark.py'],
+        ['python3', 'scripts/strategy_scorecard.py'],
+    ]
+    if _stale(ROOT / 'history' / 'position_ledger.jsonl', HEAVY_REFRESH_INTERVAL_S):
+        cmds.insert(0, ['python3', 'scripts/position_ledger.py'])
+    if _stale(ROOT / 'research' / 'market_trends.json', HEAVY_REFRESH_INTERVAL_S):
+        cmds.append(['python3', 'scripts/market_trends.py'])
+    for cmd in cmds:
+        try:
+            proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=120)
+            if proc.returncode != 0:
+                append_trigger_log({'event': 'learning_refresh_failed', 'cmd': cmd[1],
+                                    'stderr_tail': (proc.stderr or '')[-300:]})
+        except Exception as exc:
+            append_trigger_log({'event': 'learning_refresh_failed', 'cmd': cmd[1], 'error': type(exc).__name__})
+
+
+def health_alerts() -> None:
+    now = int(time.time() * 1000)
+    try:
+        positions = json.loads((ROOT / 'state' / 'open_positions.json').read_text())
+    except Exception:
+        positions = []
+    if positions:
+        last_decision_ms = 0
+        try:
+            lines = (ROOT / 'logs' / 'decisions.jsonl').read_text().splitlines()
+            for line in reversed(lines[-50:]):
+                try:
+                    ts = json.loads(line).get('ts_ms')
+                    if isinstance(ts, int):
+                        last_decision_ms = ts
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        if last_decision_ms and now - last_decision_ms > DECISION_DOWN_ALERT_AFTER_MS:
+            hours = (now - last_decision_ms) / 3600000
+            notify('decision_layer_down',
+                   f'No successful trade decision for {hours:.1f}h while {len(positions)} positions are open.',
+                   'decision_layer_down', 12 * 3600)
+    try:
+        pending = json.loads((ROOT / 'state' / 'pending_transactions.json').read_text())
+    except Exception:
+        pending = []
+    for p in pending:
+        if p.get('manual_review_required'):
+            age_ms = now - int(p.get('created_at_ms') or now)
+            if age_ms > STUCK_PENDING_ALERT_AFTER_MS:
+                notify('stuck_pending_transaction',
+                       f"Pending {p.get('action')} on position {str(p.get('position'))[:8]}… needs manual review "
+                       f"({age_ms / 3600000:.1f}h old). Only that position is blocked; reconcile auto-expires "
+                       'dropped transactions.',
+                       'stuck_pending', 24 * 3600)
+            break
+    # Reflection accountability: the teacher missing its 12h slots silently was
+    # how the learning loop stalled for 10 days. Alert if it goes quiet.
+    try:
+        hb = Path('/root/.hermes/profiles/meteorareflect/cron/ticker_last_success')
+        if hb.exists() and now / 1000 - hb.stat().st_mtime > 26 * 3600:
+            notify('reflection_down',
+                   f'No successful reflection run in {(now / 1000 - hb.stat().st_mtime) / 3600:.0f}h '
+                   '(mandate is every 12h). The learning loop is not closing.',
+                   'reflection_down', 24 * 3600)
+    except Exception:
+        pass
+    # Learning-artifact integrity: these refresh every 5 minutes; silence means
+    # the loops downstream are grading stale data.
+    try:
+        sc = ROOT / 'research' / 'strategy_scorecard.json'
+        if sc.exists() and now / 1000 - sc.stat().st_mtime > 2 * 3600:
+            notify('learning_artifacts_stale',
+                   'strategy_scorecard.json has not refreshed in >2h; ledger/equity/trends pipeline may be broken.',
+                   'artifacts_stale', 6 * 3600)
+    except Exception:
+        pass
+    # Surface newly auto-resolved items: FYI for the human, never a trading pause.
+    try:
+        queue_path = ROOT / 'state' / 'attention_queue.jsonl'
+        if queue_path.exists():
+            rows = [json.loads(l) for l in queue_path.read_text().splitlines() if l.strip()]
+            fresh = [r for r in rows if now - int(r.get('ts_ms') or 0) < 6 * 3600 * 1000]
+            if fresh:
+                latest = fresh[-1]
+                notify('attention_queue',
+                       f"{len(fresh)} item(s) auto-resolved for later human review; latest: {latest.get('kind')} "
+                       f"({latest.get('action')} on {str(latest.get('position'))[:8]}…). Trading continues.",
+                       'attention_queue', 6 * 3600)
+    except Exception:
+        pass
+
+
+def schedule_trade_decision(reasons: list[str]) -> None:
+    # Schedule the LLM trader after this no-agent cron tick releases locks.
+    TRIGGER_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    RUNNER_LOG.parent.mkdir(parents=True, exist_ok=True)
+    reason_json = json.dumps(reasons, separators=(',', ':'))
+    inner = (
+        'set -e; '
+        f'hermes --profile {shlex.quote(PROFILE)} cron resume {shlex.quote(TRADE_DECISION_JOB_ID)}; '
+        f'hermes --profile {shlex.quote(PROFILE)} cron run {shlex.quote(TRADE_DECISION_JOB_ID)}'
+    )
+    cmd = (
+        f'set -e; sleep {DELAY_SECONDS}; cd {shlex.quote(str(ROOT))}; '
+        f'{{ echo "--- $(date -u +%Y-%m-%dT%H:%M:%SZ) trigger start reasons={shlex.quote(reason_json)} ---"; '
+        f'flock -n {shlex.quote(str(TRIGGER_LOCK))} bash -lc {shlex.quote(inner)}; '
+        f'rc=$?; echo "--- $(date -u +%Y-%m-%dT%H:%M:%SZ) trigger end rc=$rc ---"; }} '
+        f'>> {shlex.quote(str(RUNNER_LOG))} 2>&1'
+    )
+    subprocess.Popen(
+        ['bash', '-lc', cmd],
+        cwd=str(ROOT),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    append_trigger_log({
+        'event': 'trade_decision_trigger_scheduled',
+        'wakeAgent': True,
+        'reasons': reasons,
+        'delay_seconds': DELAY_SECONDS,
+        'runner_log': str(RUNNER_LOG),
+    })
+
+
+def main() -> int:
+    proc = subprocess.run(
+        ['python3', 'scripts/market_watch.py', '--once', '--print-summary'],
+        cwd=str(ROOT),
+        text=True,
+        capture_output=True,
+    )
+
+    # Preserve the no_agent job's stdout contract: market-watch output remains
+    # exactly the watcher summary JSON. Trigger diagnostics go to logs.
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+        if not proc.stdout.endswith('\n'):
+            sys.stdout.write('\n')
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+
+    if proc.returncode != 0:
+        append_trigger_log({
+            'event': 'watcher_failed',
+            'returncode': proc.returncode,
+            'stderr_tail': (proc.stderr or '')[-1000:],
+        })
+        return proc.returncode
+
+    refresh_learning_artifacts()
+    health_alerts()
+
+    try:
+        summary = json.loads(proc.stdout)
+    except Exception as exc:
+        append_trigger_log({
+            'event': 'watcher_output_parse_failed',
+            'error': type(exc).__name__,
+            'stdout_tail': (proc.stdout or '')[-1000:],
+        })
+        return 0
+
+    wake = bool(summary.get('wakeAgent'))
+    reasons = [r.get('code') for r in summary.get('reasons', []) if isinstance(r, dict)]
+    if not wake:
+        append_trigger_log({'event': 'no_wake', 'wakeAgent': False, 'reasons': reasons})
+        return 0
+
+    if codex_quota_exhausted():
+        append_trigger_log({'event': 'trigger_suppressed_quota_exhausted', 'wakeAgent': True, 'reasons': reasons})
+        notify('quota_exhausted',
+               f'All Codex accounts over limit; suppressing LLM wake (reasons: {", ".join(reasons)}). '
+               'Wake conditions persist and will fire once quota resets.',
+               'quota_exhausted', 6 * 3600)
+        return 0
+
+    schedule_trade_decision(reasons)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

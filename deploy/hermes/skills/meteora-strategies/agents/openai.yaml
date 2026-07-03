@@ -1,0 +1,4 @@
+interface:
+  display_name: "Meteora Strategies"
+  short_description: "Meteora LP strategy playbooks, regime routing, and risk-managed execution references."
+  default_prompt: "Use meteora-strategies references to build tactical LP plans with explicit entries, range/bin choices, risk checks, and exits."

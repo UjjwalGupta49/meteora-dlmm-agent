@@ -1,9 +1,0 @@
-{
-  "action": "no_action",
-  "execution_status": {
-    "submitted": false
-  },
-  "risk_checks": {
-    "stale_data": "blocked exposure increase"
-  }
-}

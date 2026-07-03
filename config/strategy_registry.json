@@ -125,24 +125,15 @@
       ],
       "range_policy": {
         "bin_radius_allowed_range": {
-          "max": 30,
-          "min": 5
+          "max": 34,
+          "min": 1
         },
-        "bin_radius_decision": "Agent must choose the bin radius per entry/rebalance from live context, rather than blindly using the default. Smaller radius concentrates fees but exits range sooner; larger radius survives volatility but dilutes fees. Record the chosen radius and reason in the decision log.",
-        "bin_radius_default": 20,
-        "candidate_bin_radii": [
-          10,
-          15,
-          20,
-          25,
-          30
-        ],
-        "decision_requirement": "Record candidate radii considered, which ones were simulated/build-checked if any, chosen radius, and why. Wider radius 40/45 failures are not evidence against smaller radii.",
-        "exploration_nudge": "For learning entries/rebalances, consider smaller radii before falling back to radius 30. Smaller radii concentrate liquidity and test fee capture; choose wider/fallback only when volatility, edge risk, or simulation/build failure warrants it.",
-        "fallback_bin_radius": 30,
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
         "notes": "Choose wallet-fundable amounts up to $250 per position. One-sided USDC/HYPE entries are allowed. If a neutral or target inventory mix is desired, the agent may first use Jupiter swap capability for the same HYPE/USDC mints, then enter with the resulting wallet-fundable amounts. Do not force swaps; decide explicitly. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
         "strategy_type": "SpotBalanced",
-        "style": "adaptive_concentrated_learning_probe_near_active_bin"
+        "style": "adaptive_concentrated_learning_probe_near_active_bin",
+        "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
       },
       "sizing": {
         "default_max_usd": 250,
@@ -218,22 +209,14 @@
       ],
       "range_policy": {
         "bin_radius_allowed_range": {
-          "max": 30,
-          "min": 5
+          "max": 34,
+          "min": 1
         },
-        "bin_radius_default": 20,
-        "candidate_bin_radii": [
-          10,
-          15,
-          20,
-          25,
-          30
-        ],
-        "decision_requirement": "Record candidate radii considered, which ones were simulated/build-checked if any, chosen radius, and why. Wider radius 40/45 failures are not evidence against smaller radii.",
-        "exploration_nudge": "For learning entries/rebalances, consider smaller radii before falling back to radius 30. Smaller radii concentrate liquidity and test fee capture; choose wider/fallback only when volatility, edge risk, or simulation/build failure warrants it.",
-        "fallback_bin_radius": 30,
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
         "notes": "Prefer enough width to avoid immediate out-of-range churn; exact bins must come from live Meteora pool state. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
-        "style": "moderate_width_centered_near_active_bin"
+        "style": "moderate_width_centered_near_active_bin",
+        "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
       },
       "sizing": {
         "default_max_usd": 250,
@@ -310,22 +293,14 @@
       ],
       "range_policy": {
         "bin_radius_allowed_range": {
-          "max": 30,
-          "min": 5
+          "max": 34,
+          "min": 1
         },
-        "bin_radius_default": 20,
-        "candidate_bin_radii": [
-          10,
-          15,
-          20,
-          25,
-          30
-        ],
-        "decision_requirement": "Record candidate radii considered, which ones were simulated/build-checked if any, chosen radius, and why. Wider radius 40/45 failures are not evidence against smaller radii.",
-        "exploration_nudge": "For learning entries/rebalances, consider smaller radii before falling back to radius 30. Smaller radii concentrate liquidity and test fee capture; choose wider/fallback only when volatility, edge risk, or simulation/build failure warrants it.",
-        "fallback_bin_radius": 30,
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
         "notes": "If used, prefer smaller size and wider range than momentum entries because thesis accepts recent weakness. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
-        "style": "small_size_wider_downside_tolerant_range"
+        "style": "small_size_wider_downside_tolerant_range",
+        "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
       },
       "sizing": {
         "default_max_usd": 250,
@@ -371,7 +346,7 @@
         }
       ],
       "range_policy": {
-        "bin_radius_decision": "Use research/market_trends.json volatility_regime_now.suggested_bin_radius_candidates as evidence; record chosen radius and regime percentile.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
         "strategy_type": "SpotBalanced"
       },
       "sizing": {
@@ -412,7 +387,7 @@
         }
       ],
       "range_policy": {
-        "bin_radius_decision": "Same volatility-evidence process as two_sided_spot_lp; note BidAsk concentrates at edges so effective width matters more.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
         "strategy_type": "BidAsk"
       },
       "sizing": {

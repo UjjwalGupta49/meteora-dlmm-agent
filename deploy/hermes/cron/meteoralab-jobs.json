@@ -1,0 +1,54 @@
+{
+  "jobs": [
+    {
+      "base_url": null,
+      "context_from": null,
+      "created_at": "2026-06-23T12:43:40.958247+00:00",
+      "deliver": "local",
+      "enabled": true,
+      "enabled_toolsets": [
+        "terminal",
+        "file",
+        "web",
+        "skills",
+        "memory"
+      ],
+      "fire_claim": null,
+      "id": "47ea55e6c27b",
+      "last_delivery_error": null,
+      "last_error": "RuntimeError: HTTP 429: The usage limit has been reached",
+      "last_run_at": "2026-07-03T18:30:38.501776+00:00",
+      "last_status": "error",
+      "model": null,
+      "name": "meteora-feature-lab",
+      "next_run_at": "2026-07-04T00:30:00+00:00",
+      "no_agent": false,
+      "origin": null,
+      "paused_at": null,
+      "paused_reason": null,
+      "prompt": "Work in /root/meteora-agent. You are the real Hermes Meteora feature/opportunity lab profile; do not behave like a script-only watchdog. The attached script output is deterministic feature_lab.py evidence, not the whole job. Read prompts/feature-lab.md and follow it. Read research/SCHEMAS.md, config/strategy_registry.json, config/feature_registry.json, research/candidates.jsonl, research/strategy_proposals.jsonl, research/experiments/latest_feature_lab.json, history/market_snapshots.jsonl, state/latest_market_packet.json, state/latest_wake_evaluation.json, and research/trade_recommendations.jsonl. Maintain strategy registry conservatively and append advisory active/monitor/avoid recommendations only when evidence supports them. Do not submit transactions, change live trading limits, or bypass executor gates. Return compact JSON. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
+      "provider": null,
+      "repeat": {
+        "completed": 42,
+        "times": null
+      },
+      "schedule": {
+        "display": "30 */6 * * *",
+        "expr": "30 */6 * * *",
+        "kind": "cron"
+      },
+      "schedule_display": "30 */6 * * *",
+      "script": "feature_lab.py",
+      "skill": "meteora-strategy-system",
+      "skills": [
+        "meteora-strategy-system",
+        "meteora-strategies",
+        "meteora-lp",
+        "binance-spot-api"
+      ],
+      "state": "scheduled",
+      "workdir": "/root/meteora-agent"
+    }
+  ],
+  "updated_at": "2026-07-03T18:30:38.502822+00:00"
+}

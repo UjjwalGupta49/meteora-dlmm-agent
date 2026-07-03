@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jupiter Swap"
+  short_description: "Ultra swap order-sign-execute flow with safe status polling."
+  default_prompt: "Use jupiter-swap references to run or explain the Ultra swap flow: get order, sign transaction, execute, and verify status safely."

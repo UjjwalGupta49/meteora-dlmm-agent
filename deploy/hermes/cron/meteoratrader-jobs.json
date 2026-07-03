@@ -1,0 +1,87 @@
+{
+  "jobs": [
+    {
+      "base_url": null,
+      "context_from": null,
+      "created_at": "2026-06-23T12:43:42.964360+00:00",
+      "deliver": "local",
+      "enabled": true,
+      "enabled_toolsets": null,
+      "fire_claim": null,
+      "id": "890851ff4ea5",
+      "last_delivery_error": null,
+      "last_error": null,
+      "last_run_at": "2026-07-03T20:35:28.396567+00:00",
+      "last_status": "ok",
+      "model": null,
+      "name": "meteora-market-watch",
+      "next_run_at": "2026-07-03T20:40:00+00:00",
+      "no_agent": true,
+      "origin": null,
+      "paused_at": null,
+      "paused_reason": null,
+      "prompt": "",
+      "provider": null,
+      "repeat": {
+        "completed": 2901,
+        "times": null
+      },
+      "schedule": {
+        "display": "*/5 * * * *",
+        "expr": "*/5 * * * *",
+        "kind": "cron"
+      },
+      "schedule_display": "*/5 * * * *",
+      "script": "market_watch.py",
+      "skill": null,
+      "skills": [],
+      "state": "scheduled",
+      "workdir": null
+    },
+    {
+      "base_url": null,
+      "context_from": null,
+      "created_at": "2026-06-23T12:44:01.977414+00:00",
+      "deliver": "local",
+      "enabled": true,
+      "enabled_toolsets": null,
+      "fire_claim": {
+        "at": "2026-07-03T20:35:57.581551+00:00",
+        "by": "<HOST>:8729"
+      },
+      "id": "a9b6df1b9a2c",
+      "last_delivery_error": null,
+      "last_error": null,
+      "last_run_at": "2026-07-03T20:34:29.355858+00:00",
+      "last_status": "ok",
+      "model": null,
+      "name": "meteora-trade-decision",
+      "next_run_at": "2099-01-01T00:00:00+00:00",
+      "no_agent": false,
+      "origin": null,
+      "paused_at": null,
+      "paused_reason": null,
+      "prompt": "Work in /root/meteora-agent. First run python3 scripts/trade_decision_gate.py. If the final JSON has wakeAgent false, return compact no_action. If true, inspect MEMORY.md, config/trading_limits.json, config/feature_registry.json, config/strategy_registry.json, research/experiments/latest_feature_lab.json if present, research/candidates.jsonl if present, research/trade_recommendations.jsonl if present, state/latest_wake_evaluation.json, state/latest_market_packet.json, state/open_positions.json, and state/pending_transactions.json. Reconcile pending via python3 scripts/execution.py reconcile when pending records exist. Produce a compact JSON decision. Live trading is authorized: when the intended action should be executed live, run the appropriate python3 scripts/execution.py command with --submit only when config/trading_limits.json has allow_submit true, trade_decision_gate woke on fresh coherent state, source quality/pending/emergency/position-sync/per-position checks pass, simulation is required, and all executor gates pass. Never bypass existing execution safety gates; if any check is uncertain, simulate/no_action instead. Classify any possible entry thesis as momentum_fee_lp, mean_reversion_dip_lp, or avoid; negative recent return is not automatically a rejection if stabilization and range economics support a conservative dip entry. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth. When wake reasons include active_portfolio_review, perform the 2-hour portfolio strategy rethink from prompts/trade-decision.md (what is working, whether to add positions, rebalance, or exit).  Read prompts/trade-decision.md and follow it as the canonical decision instructions, including the two-phase token discipline: decide hold/no_action from the compact wake context, MEMORY.md stance, and research/strategy_scorecard.json before loading any large files or skills; load full context and skills only when an action is plausible. Every enter/rebalance decision must record strategy_id, side, bin_radius, and an invalidation trigger.",
+      "provider": null,
+      "repeat": {
+        "completed": 2051,
+        "times": null
+      },
+      "schedule": {
+        "display": "event-triggered by meteora-market-watch",
+        "kind": "once",
+        "run_at": "2099-01-01T00:00:00+00:00"
+      },
+      "schedule_display": "event-triggered by meteora-market-watch",
+      "script": null,
+      "skill": "trading-orchestrator",
+      "skills": [
+        "trading-orchestrator",
+        "meteora-strategy-system"
+      ],
+      "state": "scheduled",
+      "workdir": "/root/meteora-agent"
+    }
+  ],
+  "updated_at": "2026-07-03T20:35:57.582009+00:00"
+}

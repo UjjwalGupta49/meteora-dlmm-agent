@@ -1,0 +1,4 @@
+interface:
+  display_name: "Meteora LP Academy"
+  short_description: "Meteora LP fundamentals, DAMM/DLMM concepts, and platform learning path."
+  default_prompt: "Use the Meteora LP Academy references to explain fundamentals, workflows, and terminology."

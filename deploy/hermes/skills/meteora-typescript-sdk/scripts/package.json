@@ -1,0 +1,20 @@
+{
+  "name": "meteora-typescript-sdk-actions-scripts",
+  "private": true,
+  "scripts": {
+    "create-multiple": "tsx create-multiple-pools.ts",
+    "pool-snapshot": "tsx pool-snapshot.ts",
+    "swap-quote": "tsx swap-quote.ts",
+    "user-positions": "tsx user-positions.ts"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "0.29.0",
+    "@meteora-ag/dlmm": "^1.4.20",
+    "@solana/web3.js": "^1.98.4",
+    "bn.js": "^5.2.2"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3"
+  }
+}

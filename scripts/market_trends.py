@@ -146,16 +146,16 @@ def vol_regime(rows):
     if current is None or pct is None:
         return {}
     if pct <= 33:
-        label, radius = 'calm', [10, 15, 20]
+        label, radius = 'calm', [5, 10, 15]
     elif pct <= 66:
-        label, radius = 'normal', [15, 20, 25]
+        label, radius = 'normal', [12, 18, 24]
     else:
-        label, radius = 'volatile', [25, 30]
+        label, radius = 'volatile', [22, 28, 34]
     return {'current_1h_vol_5m_bps': round(current, 2),
             'percentile_vs_72h': pct,
             'regime': label,
             'suggested_bin_radius_candidates': radius,
-            'note': 'Heuristic evidence for range width, not a rule; executor gates and live context decide.'}
+            'note': 'Width expresses the thesis: stable price -> concentrate (narrow), expected movement -> widen. Heuristic evidence, not a rule; executor gates and live context decide.'}
 
 
 def build(rows, now_ms=None):

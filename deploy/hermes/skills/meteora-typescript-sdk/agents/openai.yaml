@@ -1,0 +1,4 @@
+interface:
+  display_name: "Meteora TypeScript SDK"
+  short_description: "Run Meteora DLMM SDK actions with TypeScript examples"
+  default_prompt: "Use $meteora-typescript-sdk-actions to select DLMM SDK methods, run TypeScript scripts, and return structured outputs."

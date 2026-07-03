@@ -1,0 +1,4 @@
+interface:
+  display_name: "Binance Spot API"
+  short_description: "Read-only Binance Spot REST and WebSocket strategy guide"
+  default_prompt: "Use the Binance Spot API references to answer implementation questions, route to the correct REST/WS surface, and produce safe read-only workflows with auth and rate-limit handling."

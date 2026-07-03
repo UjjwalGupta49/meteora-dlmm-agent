@@ -4,42 +4,39 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; never HYPER.
 - Per-position cap $250 (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation (scope rule 2026-07-03); unrelated actions proceed through their own gates.
-- Portfolio: legacy OOR `8Wez…` (~$250, active_above, ~$8.5 claimable) plus active `mean_reversion_dip_lp` `6Kzno…` (~$248, in-range, bin_radius 30). `AJ2Uk…` closed (sig 4BFkv…); post-close review done — OOR exit freed USDC for active book. `8Wez…` claim/close deferred until unknown `claim_fees` pending clears (`expired_dropped` or manual). Trust `open_positions.json` after reconcile/sync.
-- Pending: unknown `claim_fees` on `8Wez…` (manual_review, sig not_found) blocks **all** ops on `8Wez…` until `expired_dropped` (~6h from create) or manual clear; do not retry claim/close on `8Wez` while unknown. ~$8.5 claimable when pending clears.
-- Latest trade-decision (fee_velocity_change wake): **hold** `6Kzno` (100% active-at-bin snapshots, mean_reversion_dip_lp); pool +956% fee_velocity not add authority; `8Wez` deferred by pending.
+- Portfolio: legacy OOR USDC `8Wez…` (~$250, ~$8.55 claimable, claim-check passes) plus active `two_sided_spot_lp` `6N7New…` (~$248, radius 20, **active-at-bin** edge ~47.5%, position_fee_velocity ~$1.76/h). `8Wez…` claim/close still deferred until unknown `claim_fees` pending clears (same-position scope only).
+- Pending: unknown `claim_fees` on `8Wez…` (manual_review, sig not_found) — blocks only `8Wez` ops; do not retry claim/close there until `expired_dropped` or manual clear.
 
 ## Validated lessons
 - One-sided USDC DLMM = directional short-vol bet: six entries went econ-dead on HYPE uptrend; ~$1,029 of ~$1,140 earned ~zero fees for days. Record directional thesis + invalidation; prefer Jupiter-assisted two-sided when quote quality allows.
 - Pool fee_velocity is context only; position-level fee velocity + active-at-bin status prove OUR capital is earning.
-- `mean_reversion_dip_lp` (n=1) shows highest active-at-bin % in scorecard; `momentum_fee_lp` closed book shows 0% active-at-bin — do not treat pool fee spikes as momentum add authority.
-- Equity can beat hold-USDC while many positions are inactive — PnL includes fees/closed legs; inactive exposure still ties capital and learning value.
+- `mean_reversion_dip_lp` entry quality can be good (high active %) but **management** must exit/rebalance when rally leaves USDC stack inactive (`active_above_owned_liquidity`).
+- `momentum_fee_lp` closed book shows 0% active-at-bin — do not treat pool fee spikes as momentum add authority.
 
 ## Active hypotheses
 - RSI/MACD should not wake alone until replay supports combined triggers.
 - Volume growth + fee velocity > raw volume alone for wakes.
-- `two_sided_spot_lp` / `bid_ask_volatility_lp` still need graded live trials (coverage gap).
-- Selective one-at-a-time close/rebalance for inactive-at-active-bin or formal OOR when pending clear and sim passes.
+- `two_sided_spot_lp` trial `6N7New…` grades coverage-gap hypothesis (wallet-fundable mixed inventory, radius 20, calm vol).
+- Selective close/rebalance for inactive-at-active-bin when pool fees high and rebalance sim passes.
 
 ## Repeated failure patterns
 - Watcher must not load signer material; reconcile pending before decisions; no duplicate unknown signatures.
-- ANCx binStep 20: the SDK enforces a MAX position width (61 bins ok, 81 bins rejected) - a ceiling, not a target. Any radius 5-30 is valid; 30 is the widest allowed, NOT the default. All 22 historical positions were 61-bin, so width is an unexplored dimension: choose radius per volatility regime (market_trends.json suggested_bin_radius_candidates, e.g. calm -> 10-20) and record the radius reason in the decision log. Smaller radius = more concentrated fees, earlier exit.
-- Cron submit timeout with empty pending after reconcile = unknown-no-pending, no duplicate retry same run.
-- `honcho_search` unavailable in Hermes toolset — use scorecard/ledger/MEMORY; state in risk_checks.
+- Bin width is a thesis decision: expect stable price -> concentrate (narrow range); expect big moves -> widen. Choose fresh per entry from volatility evidence (`market_trends.json`), record radius + reason. No default width. DLMM rejects too-wide builds safely at simulation (InvalidPositionWidth); a width rejection is evidence only about that width, not narrower ranges.
+- Cron submit: after rebalance remove, run `market_watch` before `rebalance_resume` (post_remove_chain_sync gate).
+- `honcho_search` unavailable in Hermes toolset — use scorecard/ledger/MEMORY.
 
 ## Recent wake-policy changes
-- Current policy replay (2437 snapshots): 762 wakes (31.27%); top reasons: active_portfolio_review 303, position_near_edge 303, fee_velocity_change 169, position_liquidity_inactive 117, out_of_range 74. **No edit this cycle** — prior retune (fee_velocity 1.75, volume 1.5, cooldown 3600s) holding; no candidate improved interpretable coverage.
+- Replay (2437 snapshots): prior retune holding; no edit this cycle.
 
 ## Data/indicator gaps
-- Promoted feature `seed_calm_high_fee` (fee_velocity>700, src_dis<20) is advisory; three prior promotions demoted for placebo scoring.
-- Telegram notify needs TELEGRAM_* in ~/.hermes/.env.
+- Promoted feature `seed_calm_high_fee` advisory only; three prior promotions demoted for placebo scoring.
 
 ## Live trading learning mode
-- When flat + clean hard gates: prefer `low_criteria_probe_lp` up to $250 over no_action; weak indicators shape range/size, not cap.
-- With open book: manage inactive/OOR one-at-a-time; do not stack one-sided USDC adds into uptrend without stabilization thesis.
+- When flat + clean hard gates: prefer `low_criteria_probe_lp` up to $250 over no_action.
+- With open book: manage inactive/OOR one-at-a-time; rebalance recenter beats passive hold when newly inactive on rally + pool fee opportunity.
 
 ## Self-learning system
-- Ground truth: `research/strategy_scorecard.json`, `history/position_ledger.jsonl`, `history/equity_curve.jsonl` (watcher refreshes). Read scorecard first in LLM jobs.
-- Watcher suppresses LLM when all Codex accounts exhausted (`trigger_suppressed_quota_exhausted`).
+- Ground truth: `research/strategy_scorecard.json`, `history/position_ledger.jsonl`, `history/equity_curve.jsonl`.
 
 ## Model routing
-- Trader: grok-composer-2.5-fast (high effort) with gpt-5.5 fallback. Lab/research/reflection: gpt-5.5 at reasoning_effort high with Composer fallback. Rationale: trader is high-frequency and executor-gate-bounded; lab/research/reflection produce the evidence and policy edits that shape all future decisions.
+- Trader: grok-composer-2.5-fast (high effort) with gpt-5.5 fallback. Lab/research/reflection: gpt-5.5 high reasoning with Composer fallback.

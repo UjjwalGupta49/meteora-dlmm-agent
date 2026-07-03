@@ -1,0 +1,2 @@
+0 2 * * 0 cd /root/meteora-agent && python3 scripts/rotate_history.py >> logs/rotate_history.log 2>&1
+0 3 * * * find /root/.hermes -maxdepth 1 -name "auth.json.bak.*" -mmin +1440 -exec mv {} /root/.hermes/auth-backups/ \; ; find /root/.hermes/auth-backups -type f -mtime +14 -delete
