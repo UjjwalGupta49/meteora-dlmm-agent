@@ -325,7 +325,10 @@ def main():
     parser.add_argument("--min-snapshots", type=int)
     parser.add_argument("--print-summary", action="store_true")
     args = parser.parse_args()
-    result = run_once(args.candidates, args.history, args.out, args.registry, args.min_snapshots)
+    history = args.history
+    if history == "history/market_snapshots.jsonl" and (ROOT / "history/features.jsonl").exists():
+        history = "history/features.jsonl"  # compact working dataset
+    result = run_once(args.candidates, history, args.out, args.registry, args.min_snapshots)
     summary = result if args.print_summary else {"ok": result["ok"], "status": result["status"], "promoted_count": result.get("promoted_count", 0)}
     print(json.dumps(summary, indent=2, sort_keys=True))
 

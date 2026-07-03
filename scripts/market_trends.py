@@ -184,10 +184,15 @@ def build(rows, now_ms=None):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--history', default='history/market_snapshots.jsonl')
+    ap.add_argument('--no-features', action='store_true', help='force full packet history')
     ap.add_argument('--out', default='research/market_trends.json')
     ap.add_argument('--print-summary', action='store_true')
     args = ap.parse_args()
-    rows = read_snapshots(ROOT / args.history)
+    history_path = ROOT / args.history
+    features = ROOT / 'history' / 'features.jsonl'
+    if not args.no_features and args.history == 'history/market_snapshots.jsonl' and features.exists():
+        history_path = features  # compact working dataset, same schema subset
+    rows = read_snapshots(history_path)
     result = build(rows)
     out_path = ROOT / args.out
     out_path.parent.mkdir(parents=True, exist_ok=True)

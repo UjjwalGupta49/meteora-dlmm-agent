@@ -167,6 +167,7 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--history', default='history/market_snapshots.jsonl')
+    ap.add_argument('--no-features', action='store_true', help='force full packet history')
     ap.add_argument('--executions', default='logs/executions.jsonl')
     ap.add_argument('--decisions', default='logs/decisions.jsonl')
     ap.add_argument('--out', default='history/position_ledger.jsonl')
@@ -174,7 +175,11 @@ def main() -> int:
     ap.add_argument('--print-summary', action='store_true')
     args = ap.parse_args()
 
-    ledger, latest_ts = build_ledger(ROOT / args.history, ROOT / args.executions, ROOT / args.decisions)
+    history_path = ROOT / args.history
+    features = ROOT / 'history' / 'features.jsonl'
+    if not args.no_features and args.history == 'history/market_snapshots.jsonl' and features.exists():
+        history_path = features  # compact working dataset, same schema subset
+    ledger, latest_ts = build_ledger(history_path, ROOT / args.executions, ROOT / args.decisions)
     out_path = ROOT / args.out
     # Snapshot history rotates; closed positions that predate the live window
     # would silently vanish from a pure rebuild. Preserve prior ledger rows for

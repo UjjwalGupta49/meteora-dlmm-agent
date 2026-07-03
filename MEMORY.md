@@ -4,8 +4,8 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; never HYPER.
 - Per-position cap $250 (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation (scope rule 2026-07-03); unrelated actions proceed through their own gates.
-- Portfolio: six ANCx open positions ~$1,140 (~$38 claimable); trust `state/open_positions.json` over stale scorecard equity snapshots. Five one-sided USDC legs inactive_at_active_bin (active_above_owned_liquidity); 3sjc formally OOR. Pool fee_velocity can read 0 when Meteora snapshot fails; position_fee_velocity negative when inactive — judge positions not pool headline.
-- Pending queue empty; prior 9Ub7 close intent expired_dropped (attention_queue) — position still on-chain until a confirmed close.
+- Portfolio: two legacy OOR ANCx legs `8Wez…`/`AJ2Uk…` (~$250 each, active_above_owned_liquidity) plus active `mean_reversion_dip_lp` `6Kzno…` (~$248, in-range, bin_radius 30). Closed stub `9Ub7…` (~$30 OOR) this wake; `5Nukt…` close confirmed (ledger closed). `3sjcH7…` mean-reversion duplicate closed earlier; `6Kzno` holds dip thesis. Trust `state/open_positions.json` after reconcile/sync.
+- Pending: unknown `claim_fees` on `8Wez…` (manual_review, sig not_found) blocks **all** ANCx `claim_fees` until `expired_dropped` (~6h) or manual clear; skip claim retry on `8Wez`. `AJ2Uk` claim still deferred by pool-level duplicate guard. ~$17 claimable on OOR legs when pending clears.
 
 ## Validated lessons
 - One-sided USDC DLMM = directional short-vol bet: six entries went econ-dead on HYPE uptrend; ~$1,029 of ~$1,140 earned ~zero fees for days. Record directional thesis + invalidation; prefer Jupiter-assisted two-sided when quote quality allows.
