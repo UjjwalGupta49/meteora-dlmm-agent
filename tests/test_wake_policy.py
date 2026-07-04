@@ -166,6 +166,31 @@ class WakePolicyTests(unittest.TestCase):
         self.assertTrue(ev1['wakeAgent'])
         self.assertFalse(ev2['wakeAgent'])
         self.assertEqual(ev2['suppressed_by_cooldown'][0]['code'],'idle_wallet_capital')
+    def _claim_fees_packet(self, positions=None):
+        pkt=self.make_packet()
+        pkt['sources']={'market_data':{'ok':True,'data':{}},'jupiter':{'ok':True,'data':{}},'meteora':{'ok':True,'data':[]},'rpc_wallet_public':{'ok':True,'data':{}}}
+        pkt['derived']['positions']=positions if positions is not None else [{'position':'P1','pool':'POOL','in_range':True,'claimable_fee_usd':3.0}]
+        pkt['derived']['price_source_disagreement_bps']=0
+        return pkt
+    def test_claim_fees_due_wakes_at_threshold(self):
+        pol={'enabled_conditions':['claim_fees_due'],'claim_min_claimable_usd':3.0,'claim_review_interval_seconds':21600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._claim_fees_packet(), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['reasons'][0]['code'],'claim_fees_due')
+        self.assertEqual(ev['reasons'][0]['claimable_usd'],3.0)
+        self.assertEqual(ev['reasons'][0]['interval_seconds'],21600)
+    def test_claim_fees_due_silent_when_flat(self):
+        pol={'enabled_conditions':['claim_fees_due'],'claim_min_claimable_usd':3.0,'claim_review_interval_seconds':21600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._claim_fees_packet(positions=[]), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertFalse(any(r.get('code')=='claim_fees_due' for r in ev['reasons']))
+    def test_claim_fees_due_silent_below_threshold(self):
+        pol={'enabled_conditions':['claim_fees_due'],'claim_min_claimable_usd':3.0,'claim_review_interval_seconds':21600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._claim_fees_packet(positions=[{'position':'P1','pool':'POOL','in_range':True,'claimable_fee_usd':2.99}]), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertFalse(any(r.get('code')=='claim_fees_due' for r in ev['reasons']))
+    def test_claim_fees_due_silent_when_not_enabled(self):
+        pol={'enabled_conditions':[],'claim_min_claimable_usd':3.0,'claim_review_interval_seconds':21600,'cooldown_seconds':0,'schema_version':1}
+        ev=mw.evaluate(self._claim_fees_packet(), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+        self.assertFalse(any(r.get('code')=='claim_fees_due' for r in ev['reasons']))
     def test_replay_and_live_cooldown_sequences_match(self):
         rows=[]
         for ts in (1_000_000,1_300_000,1_600_000):
