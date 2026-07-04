@@ -14,7 +14,9 @@ SIDES = ('two_sided', 'one_sided_usdc', 'one_sided_hype')
 MIN_TICKS = 12
 HOW_TO_USE = (
     "Use the chosen row as a recent-past replay forecast and journal its "
-    "fee_velocity_usd_per_hour as prediction_check for the entry."
+    "fee_velocity_usd_per_hour as prediction_check for the entry. "
+    "Cross-pool comparisons must compare rows at equal price_range_pct "
+    "— never equal radius across different bin steps."
 )
 
 
@@ -125,6 +127,7 @@ def plan(ticks, usd, radii, bin_step, window_hours=None):
             rows.append({
                 'side': side,
                 'radius': radius,
+                'price_range_pct': round(radius * float(bin_step) / 100.0, 4),
                 'fees_usd': sim['fees_usd'],
                 'inventory_delta_usd': round(inventory_delta, 6),
                 'net_usd': round(net, 6),
@@ -139,17 +142,32 @@ def parse_radii(value: str):
     return [int(x) for x in value.split(',') if x.strip()]
 
 
+def parse_range_pcts(value: str):
+    return [float(x) for x in value.split(',') if x.strip()]
+
+
+def radii_for_range_pcts(pcts, bin_step):
+    radii = [max(1, round(float(pct) * 100.0 / float(bin_step))) for pct in pcts]
+    return list(dict.fromkeys(radii))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--pool', required=True)
     ap.add_argument('--usd', type=float, required=True)
     ap.add_argument('--hours', type=float, default=24)
-    ap.add_argument('--radii', default='5,8,12,18,24,30')
+    ap.add_argument('--radii')
+    ap.add_argument('--range-pcts', default='1.2,2.4,3.6,4.8,6.0')
     ap.add_argument('--features', default='history/features.jsonl')
     args = ap.parse_args()
 
     ticks, _, _, bin_step = latest_window(ROOT / args.features, args.hours, args.pool)
-    result = plan(ticks, args.usd, parse_radii(args.radii), bin_step, window_hours=args.hours)
+    radii = (
+        parse_radii(args.radii)
+        if args.radii is not None
+        else radii_for_range_pcts(parse_range_pcts(args.range_pcts), bin_step)
+    )
+    result = plan(ticks, args.usd, radii, bin_step, window_hours=args.hours)
     if result.get('ok') is False:
         print(json.dumps(result, sort_keys=True))
         return 0

@@ -88,6 +88,7 @@ Decision-log requirements for learning:
 - Judge open positions primarily on position_fee_velocity and active-at-bin status, not pool-level fee velocity. Pool fee velocity is opportunity context; it is not evidence that OUR positions are earning.
 - Venue choice for any enter/add must cite `fee_generation.best_per_dollar_pool` vs `top_fee_pool` from the wake context — fee-per-dollar-of-TVL is the venue number; absolute pool fee velocity is context only (doctrine rule).
 - Cross-check venue with `fee_generation.jupiter_top_route_pool` — the pool Jupiter's router picks at realistic sizes is where organic flow will land (forward-looking, vs the rear-view fee stats). When route share and per-dollar yield agree on a pool that holds little of the book, that is rebalance-venue evidence for the portfolio review; when they disagree, say why in the rationale.
+- Cross-pool sim comparisons must hold PRICE RANGE constant, not bin radius — `entry_planner` rows are comparable only at equal `price_range_pct` (a bin is 0.2% on a binStep-20 pool but 0.1% on binStep-10; equal radii are not equal ranges).
 
 Strategy menu: the enabled strategy set lives in config/strategy_registry.json — choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value within the ~25% exploration budget and at reduced size when gates are clean.
 
