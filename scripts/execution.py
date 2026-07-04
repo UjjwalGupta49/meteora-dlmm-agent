@@ -144,6 +144,14 @@ def validate_limits(policy):
         raise RuntimeError("malformed_trading_limits:invalid_allow_submit")
     if "public_key_env_name" in policy and not isinstance(policy["public_key_env_name"], str):
         raise RuntimeError("malformed_trading_limits:invalid_public_key_env_name")
+    if "max_pool_share_pct" in policy:
+        value = policy["max_pool_share_pct"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise RuntimeError("malformed_trading_limits:invalid_max_pool_share_pct")
+    if "duplicate_width_tolerance_pct" in policy:
+        value = policy["duplicate_width_tolerance_pct"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise RuntimeError("malformed_trading_limits:invalid_duplicate_width_tolerance_pct")
     return policy
 
 
@@ -509,6 +517,51 @@ def exposure_for_enter(pool_address, total_x, total_y):
     return token_value(pool["tokenX"]["mint"], amount_x, pool["tokenX"]["decimals"], price) + token_value(
         pool["tokenY"]["mint"], amount_y, pool["tokenY"]["decimals"], price
     )
+
+
+def _position_side(total_x, total_y):
+    x = int(total_x or 0)
+    y = int(total_y or 0)
+    if x > 0 and y > 0:
+        return "two_sided"
+    if x > 0:
+        return "one_sided_base"
+    if y > 0:
+        return "one_sided_quote"
+    return None
+
+
+def check_pool_concentration(policy, open_positions, pool, exposure_usd):
+    cap = float(policy.get("max_pool_share_pct", 60))
+    if cap >= 100:
+        return
+    book = sum(float(row.get("value_usd") or 0) for row in open_positions)
+    if book <= 0:
+        return
+    pool_value = sum(float(row.get("value_usd") or 0) for row in open_positions if row.get("pool") == pool)
+    share_after = 100 * (pool_value + exposure_usd) / (book + exposure_usd)
+    if share_after > cap:
+        raise RuntimeError("pool_concentration_cap_exceeded")
+
+
+def check_duplicate_shape(policy, open_positions, pool, side, width_bins):
+    tol = float(policy.get("duplicate_width_tolerance_pct", 20))
+    if tol <= 0:
+        return
+    for row in open_positions:
+        if row.get("pool") != pool:
+            continue
+        lower = row.get("lowerBinId")
+        upper = row.get("upperBinId")
+        if lower is None or upper is None:
+            continue
+        existing_width = int(upper) - int(lower) + 1
+        if existing_width <= 0:
+            continue
+        if _position_side(row.get("totalXAmount"), row.get("totalYAmount")) != side:
+            continue
+        if abs(width_bins - existing_width) / existing_width <= tol / 100:
+            raise RuntimeError("duplicate_position_shape")
 
 
 def exposure_for_swap(side, raw_amount):
@@ -961,6 +1014,14 @@ def main():
             total_y = nonneg_int(args.total_y_amount, "total_y_amount")
             exposure = exposure_for_enter(args.pool, total_x, total_y)
             check_common("enter", exposure, pool=args.pool, exposure_increase=True)
+            open_positions = positions()
+            side = _position_side(total_x, total_y)
+            if args.min_bin_id is not None and args.max_bin_id is not None:
+                width = args.max_bin_id - args.min_bin_id + 1
+            else:
+                width = 2 * args.bin_radius + 1
+            check_pool_concentration(policy, open_positions, args.pool, exposure)
+            check_duplicate_shape(policy, open_positions, args.pool, side, width)
             pool = pool_by_addr(args.pool)
             wallet_balance_check(total_x, pool["tokenX"]["mint"])
             wallet_balance_check(total_y, pool["tokenY"]["mint"])
