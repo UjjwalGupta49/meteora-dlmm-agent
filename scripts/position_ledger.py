@@ -9,8 +9,10 @@ Per position it records: pool, side (one_sided_usdc / one_sided_hype /
 two_sided), entry/exit timestamps and values, bin width, % of observed
 snapshots where the position was active at the active bin (earning), % of
 snapshots economically out of range, fees observed (sum of positive claimable
-deltas, robust to claims resetting the counter), execution event counts, and a
-best-effort strategy_id joined from decision records near entry time.
+deltas, robust to claims resetting the counter), execution event counts, a
+best-effort strategy_id joined from decision records near entry time, and
+pnl_vs_hold_at_entry_usd (position value plus fees minus hold-at-entry mix
+valued at the last implied HYPE price).
 """
 from __future__ import annotations
 import argparse, json, os, time
@@ -79,6 +81,9 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                 width = None
                 if isinstance(p.get('upperBinId'), int) and isinstance(p.get('lowerBinId'), int):
                     width = p['upperBinId'] - p['lowerBinId'] + 1
+                # Older packet schemas lack these fields entirely.
+                entry_x = float(p['tokenX_ui'] or 0) if 'tokenX_ui' in p else None
+                entry_y = float(p['tokenY_ui'] or 0) if 'tokenY_ui' in p else None
                 rec = book[key] = {
                     'position': key,
                     'pool': p.get('pool'),
@@ -86,6 +91,8 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                     'bin_width': width,
                     'first_seen_ms': ts,
                     'entry_value_usd': value,
+                    'entry_token_x_ui': entry_x,
+                    'entry_token_y_ui': entry_y,
                     'snapshots': 0,
                     'snapshots_active': 0,
                     'snapshots_with_activity_data': 0,
@@ -109,6 +116,11 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
                 rec['snapshots_with_econ_data'] += 1
                 if p.get('economically_out_of_range'):
                     rec['snapshots_econ_oor'] += 1
+            if 'tokenX_ui' in p and 'tokenY_ui' in p:
+                tx = float(p.get('tokenX_ui') or 0)
+                ty = float(p.get('tokenY_ui') or 0)
+                if tx > 0:
+                    rec['_last_price'] = (value - ty) / tx
             delta = claimable - rec['_prev_claimable']
             if delta > 0:
                 rec['fees_observed_usd'] += delta
@@ -137,6 +149,7 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
     ledger = []
     for key, rec in book.items():
         rec.pop('_prev_claimable', None)
+        last_price = rec.pop('_last_price', None)
         rec['status'] = 'open' if key in latest_positions else 'closed'
         n_act = rec.get('snapshots_with_activity_data', 0)
         n_econ = rec.get('snapshots_with_econ_data', 0)
@@ -150,6 +163,17 @@ def build_ledger(history_path: Path, executions_path: Path, decisions_path: Path
         if rec['status'] == 'closed':
             rec['exit_value_usd'] = rec.get('last_value_usd')
             rec['realized_pnl_estimate_usd'] = round((rec.get('last_value_usd') or 0) - deployed + rec['fees_observed_usd'], 4)
+        entry_x = rec.get('entry_token_x_ui')
+        entry_y = rec.get('entry_token_y_ui')
+        hold_value = None
+        if entry_x is not None and entry_y is not None:
+            if entry_x == 0:
+                hold_value = entry_y
+            elif last_price is not None:
+                hold_value = entry_x * last_price + entry_y
+        rec['pnl_vs_hold_at_entry_usd'] = round(
+            (rec.get('last_value_usd') or 0) + rec['fees_observed_usd'] - hold_value, 4
+        ) if hold_value is not None else None
         rec['execution_events'] = exec_counts.get(key) or {}
         strategy_id = None
         for ts, d in enter_decisions:
