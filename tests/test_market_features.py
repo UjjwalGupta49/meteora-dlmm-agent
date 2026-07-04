@@ -1,5 +1,10 @@
 
+import json
+import math
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 from scripts.market_features import rsi, macd, summarize_ohlcv, volatility
 from scripts import market_watch as mw
 
@@ -23,6 +28,70 @@ class MarketFeatureTests(unittest.TestCase):
         self.assertIn('rsi', s)
         self.assertIn('macd', s)
         self.assertIsNotNone(s['volume_growth_ratio'])
+
+    def test_summarize_daily_htf_math(self):
+        closes=[100.0]*110 + [120.0]*59 + [100.0]*30 + [105.0]
+        htf=mw.summarize_daily_htf(closes, 1234)
+
+        self.assertEqual(htf['coverage_days'], 200)
+        self.assertAlmostEqual(htf['return_7d_pct'], 5.0)
+        self.assertAlmostEqual(htf['return_30d_pct'], 5.0)
+        self.assertAlmostEqual(htf['return_90d_pct'], 5.0)
+        self.assertAlmostEqual(htf['price_vs_ma50_pct'], (105.0/107.7-1)*100)
+        self.assertAlmostEqual(htf['ma50_slope_20d_pct'], (107.7/115.6-1)*100)
+        self.assertAlmostEqual(htf['price_vs_ma200_pct'], (105.0/105.925-1)*100)
+        self.assertAlmostEqual(htf['drawdown_from_90d_high_pct'], -12.5)
+        self.assertAlmostEqual(htf['realized_vol_30d_pct'], math.sqrt(870/1080))
+        self.assertEqual(htf['source'], 'binance_usdm_futures')
+        self.assertEqual(htf['fetched_at_ms'], 1234)
+
+    def test_summarize_daily_htf_insufficient_coverage(self):
+        htf=mw.summarize_daily_htf([100.0]*7, 1234)
+
+        self.assertEqual(htf['coverage_days'], 7)
+        self.assertIsNone(htf['return_7d_pct'])
+        self.assertIsNone(htf['return_30d_pct'])
+        self.assertIsNone(htf['return_90d_pct'])
+        self.assertIsNone(htf['price_vs_ma50_pct'])
+        self.assertIsNone(htf['ma50_slope_20d_pct'])
+        self.assertIsNone(htf['price_vs_ma200_pct'])
+        self.assertIsNone(htf['drawdown_from_90d_high_pct'])
+        self.assertIsNone(htf['realized_vol_30d_pct'])
+
+    def test_cached_daily_htf_reuses_fresh_cache(self):
+        old=mw.ROOT
+        with tempfile.TemporaryDirectory() as td:
+            mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            cached={'source':'binance_usdm_futures','fetched_at_ms':1000,'coverage_days':200}
+            (mw.ROOT/'state/htf_cache.json').write_text(json.dumps({'fetched_at_ms':1000,'htf':cached}))
+            with mock.patch.object(mw, 'now_ms', return_value=2000), mock.patch.object(mw, 'fetch_daily_htf', side_effect=AssertionError('should not refetch')):
+                htf=mw.cached_daily_htf('endpoint', 'HYPEUSDT', 'binance_usdm_futures')
+        mw.ROOT=old
+
+        self.assertEqual(htf, cached)
+
+    def test_cached_daily_htf_serves_stale_cache_on_failure(self):
+        old=mw.ROOT
+        with tempfile.TemporaryDirectory() as td:
+            mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
+            cached={'source':'binance_usdm_futures','fetched_at_ms':1000,'coverage_days':200}
+            (mw.ROOT/'state/htf_cache.json').write_text(json.dumps({'fetched_at_ms':1000,'htf':cached}))
+            with mock.patch.object(mw, 'now_ms', return_value=1000+mw.HTF_STALE_MS+1), mock.patch.object(mw, 'fetch_daily_htf', side_effect=RuntimeError('binance down')):
+                htf=mw.cached_daily_htf('endpoint', 'HYPEUSDT', 'binance_usdm_futures')
+        mw.ROOT=old
+
+        self.assertEqual(htf['coverage_days'], 200)
+        self.assertTrue(htf['stale'])
+
+    def test_cached_daily_htf_failure_without_cache_is_none(self):
+        old=mw.ROOT
+        with tempfile.TemporaryDirectory() as td:
+            mw.ROOT=Path(td)
+            with mock.patch.object(mw, 'now_ms', return_value=2000), mock.patch.object(mw, 'fetch_daily_htf', side_effect=RuntimeError('binance down')):
+                htf=mw.cached_daily_htf('endpoint', 'HYPEUSDT', 'binance_usdm_futures')
+        mw.ROOT=old
+
+        self.assertIsNone(htf)
 
     def test_enrich_meteora_adds_active_bin_depth_usd(self):
         pool = {

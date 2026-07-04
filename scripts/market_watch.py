@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-import argparse, copy, hashlib, json, os, re, shutil, subprocess, time, urllib.request, urllib.parse
+import argparse, copy, hashlib, json, os, re, shutil, statistics, subprocess, time, urllib.request, urllib.parse
 from pathlib import Path
 try:
     from market_features import summarize_ohlcv, pct_change, bps_change, now_ms
@@ -25,6 +25,9 @@ DEFAULT_MAX_ECON_OOR_HOURS=2.0
 DEFAULT_MIN_POSITION_FEE_VELOCITY_USD_PER_HOUR=0.002
 PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change')
 COOLDOWN_STATE_TTL_MS=24*60*60*1000
+HTF_CACHE_PATH=Path('state/htf_cache.json')
+HTF_REFRESH_MS=60*60*1000
+HTF_STALE_MS=6*60*60*1000
 
 def safe_error(value):
     return re.sub(r"https?://[^\s'\"/]+(?:/[^\s'\"]*)?", '[redacted-url]', str(value))
@@ -138,6 +141,71 @@ def _token_stats_market_data():
         'binance_note':'Binance Spot does not list HYPE; HYPER symbols are unrelated and intentionally ignored.'
     }
 
+def _mean(values):
+    return sum(values)/len(values) if values else None
+
+def _pct(new, old):
+    return pct_change(new, old) if old not in (None, 0) else None
+
+def summarize_daily_htf(closes, fetched_at_ms, source='binance_usdm_futures'):
+    closes=[float(v) for v in closes]
+    coverage=len(closes); last=closes[-1] if closes else None
+    def ret(days):
+        return _pct(last, closes[-1-days]) if last is not None and coverage > days else None
+    ma50=_mean(closes[-50:]) if coverage >= 50 else None
+    ma50_then=_mean(closes[-70:-20]) if coverage >= 70 else None
+    ma200=_mean(closes[-200:]) if coverage >= 200 else None
+    high90=max(closes[-90:]) if coverage >= 90 else None
+    daily_returns=[(b-a)/a*100.0 for a,b in zip(closes[-31:-1], closes[-30:]) if a]
+    return {
+        'source':source,
+        'fetched_at_ms':fetched_at_ms,
+        'coverage_days':coverage,
+        'return_7d_pct':ret(7),
+        'return_30d_pct':ret(30),
+        'return_90d_pct':ret(90),
+        'price_vs_ma50_pct':_pct(last, ma50) if ma50 is not None else None,
+        'ma50_slope_20d_pct':_pct(ma50, ma50_then) if ma50_then is not None else None,
+        'price_vs_ma200_pct':_pct(last, ma200) if ma200 is not None else None,
+        'drawdown_from_90d_high_pct':_pct(last, high90) if high90 is not None else None,
+        # Population stdev of the last 30 simple daily returns, in percent.
+        # No annualization here; consumers decide whether/how to scale it.
+        'realized_vol_30d_pct':statistics.pstdev(daily_returns) if len(daily_returns) == 30 else None,
+    }
+
+def fetch_daily_htf(endpoint, symbol, source):
+    fetched_at=now_ms()
+    q=urllib.parse.urlencode({'symbol':symbol,'interval':'1d','limit':'200'})
+    klines=http_json(endpoint+'?'+q)
+    return summarize_daily_htf([row[4] for row in klines], fetched_at, source)
+
+def _cache_with_staleness(htf, now):
+    if not isinstance(htf, dict): return None
+    out=dict(htf)
+    fetched=out.get('fetched_at_ms')
+    try:
+        if now-int(fetched) > HTF_STALE_MS: out['stale']=True
+    except Exception:
+        out['stale']=True
+    return out
+
+def cached_daily_htf(endpoint, symbol, source):
+    now=now_ms()
+    cache=load_json(HTF_CACHE_PATH, {})
+    cached=cache.get('htf') if isinstance(cache, dict) else None
+    fetched=(cache.get('fetched_at_ms') if isinstance(cache, dict) else None) or ((cached or {}).get('fetched_at_ms') if isinstance(cached, dict) else None)
+    try:
+        if isinstance(cached, dict) and fetched is not None and now-int(fetched) < HTF_REFRESH_MS:
+            return _cache_with_staleness(cached, now)
+    except Exception:
+        pass
+    try:
+        htf=fetch_daily_htf(endpoint, symbol, source)
+        write_json(HTF_CACHE_PATH, {'fetched_at_ms':htf['fetched_at_ms'], 'htf':htf})
+        return htf
+    except Exception:
+        return _cache_with_staleness(cached, now) if isinstance(cached, dict) else None
+
 def collect_binance():
     cfg=load_json(Path('config/trading_limits.json'), {})
     market_cfg=cfg.get('market_data') or {}
@@ -153,6 +221,7 @@ def collect_binance():
         q=urllib.parse.urlencode({'symbol':symbol,'interval':'5m','limit':'96'})
         data=summarize_ohlcv(http_json(endpoint+'?'+q))
         data['source']=source; data['symbol']=symbol; data['market']=market; data['endpoint']=endpoint
+        data['htf']=cached_daily_htf(endpoint, symbol, source)
         return data
     return _token_stats_market_data()
 
