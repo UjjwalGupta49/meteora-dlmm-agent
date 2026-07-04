@@ -116,7 +116,7 @@ def main() -> int:
             continue
         width_bins = position_width_from_snapshot(snap)
         ticks = []
-        for t in ticks_from_features(features_path, start, end, position=row['position']):
+        for t in ticks_from_features(features_path, start, end, position=row['position'], pool=row.get('pool')):
             if not t.get('pool_tvl_usd'):
                 t = dict(t)
                 t['pool_tvl_usd'] = args.pool_tvl
