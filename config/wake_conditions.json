@@ -18,8 +18,11 @@
     "flat_entry_review",
     "strategy_recommendation",
     "active_portfolio_review",
+    "claim_fees_due",
     "idle_wallet_capital"
   ],
+  "claim_min_claimable_usd": 3.0,
+  "claim_review_interval_seconds": 21600,
   "fee_velocity_growth_ratio": 3.0,
   "flat_entry_review_interval_seconds": 300,
   "flat_entry_review_wakes": true,
