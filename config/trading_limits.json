@@ -11,6 +11,8 @@
   "max_data_age_seconds": 180,
   "max_source_price_disagreement_bps": 75,
   "max_usd_per_position": 250,
+  "max_pool_share_pct": 60,
+  "duplicate_width_tolerance_pct": 20,
   "min_sol_fee_reserve": 0.25,
   "owner": "user",
   "pending_transactions_path": "state/pending_transactions.json",
