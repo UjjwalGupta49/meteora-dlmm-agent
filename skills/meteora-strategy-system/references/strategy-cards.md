@@ -107,7 +107,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Entry**
 - Shape inventory to roughly 50/50 via Jupiter (quote quality, price impact, and SOL reserve permitting) before opening.
-- Width from volatility evidence: use `research/market_trends.json` `volatility_regime_now.suggested_bin_radius_candidates`; record the chosen radius and the regime percentile in the decision log.
+- Width from volatility evidence: use `research/market_trends.json` `volatility_regime_now.suggested_price_range_pct_candidates` (± percent of price; convert per pool: `radius = round(pct × 100 / binStep)`); the planner's top feasible `blended_rows` shape is the default, and the decision log records the chosen radius, the price_range_pct, the regime percentile, and the reason for any deviation.
 - Prefer when `fee_velocity_trend_ratio` (1h vs 24h horizons) is flat-to-rising and no strong one-way trend (|24h price_return_pct| small relative to realized vol).
 
 **Exit / management**
