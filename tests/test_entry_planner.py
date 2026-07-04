@@ -6,7 +6,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from sim import entry_planner
-from sim.entry_planner import plan, radii_for_range_pcts
+from sim.entry_planner import blend_rows, plan, radii_for_range_pcts
 
 
 HOUR = 3_600_000
@@ -22,6 +22,19 @@ def tick(i, price, fee=100.0, tvl=1000.0, active_bin_depth=None):
     if active_bin_depth is not None:
         out['active_bin_depth_usd'] = active_bin_depth
     return out
+
+
+def planner_row(side, price_range_pct, net, velocity, coverage=100.0, active=100.0, radius=12):
+    return {
+        'side': side,
+        'radius': radius,
+        'width_bins': 2 * radius + 1 if side == 'two_sided' else radius,
+        'price_range_pct': price_range_pct,
+        'fee_velocity_usd_per_hour': velocity,
+        'net_usd': net,
+        'fee_model_coverage_pct': coverage,
+        'active_pct': active,
+    }
 
 
 class EntryPlannerTests(unittest.TestCase):
@@ -86,13 +99,57 @@ class EntryPlannerTests(unittest.TestCase):
 
     def test_explicit_radii_cli_matches_fixed_radius_plan(self):
         ticks = [tick(i, 100.0 * (1.002 ** i)) for i in range(24)]
-        expected_rows = plan(ticks, 100.0, [12], 20.0, window_hours=24)['rows']
+        expected = {
+            'pool': 'POOL',
+            'window_hours': 24.0,
+            'ticks': 24,
+            'rows': plan(ticks, 100.0, [12], 20.0, window_hours=24)['rows'],
+            'how_to_use': entry_planner.HOW_TO_USE,
+        }
         with patch.object(entry_planner, 'latest_window', return_value=(ticks, None, None, 20.0)):
             with patch.object(sys, 'argv', ['entry_planner.py', '--pool', 'POOL', '--usd', '100', '--hours', '24', '--radii', '12']):
                 buf = StringIO()
                 with redirect_stdout(buf):
                     self.assertEqual(entry_planner.main(), 0)
-        self.assertEqual(json.loads(buf.getvalue())['rows'], expected_rows)
+        self.assertEqual(json.loads(buf.getvalue()), expected)
+
+    def test_blend_rows_joins_equal_side_and_range(self):
+        rows = blend_rows({
+            '24': [
+                planner_row('two_sided', 2.4, net=8.0, velocity=4.0, coverage=90.0, active=75.0),
+                planner_row('one_sided_hype', 3.6, net=20.0, velocity=2.0, coverage=80.0, active=60.0, radius=18),
+                planner_row('one_sided_usdc', 2.4, net=100.0, velocity=100.0),
+            ],
+            '6': [
+                planner_row('two_sided', 2.4, net=12.0, velocity=10.0, coverage=70.0, active=50.0),
+                planner_row('one_sided_hype', 3.6, net=4.0, velocity=4.0, coverage=95.0, active=20.0, radius=18),
+            ],
+        })
+
+        self.assertEqual([r['side'] for r in rows], ['one_sided_hype', 'two_sided'])
+        self.assertEqual(rows[0], {
+            'side': 'one_sided_hype',
+            'radius': 18,
+            'width_bins': 18,
+            'price_range_pct': 3.6,
+            'blended_fee_velocity_usd_per_hour': 3.0,
+            'blended_net_usd': 12.0,
+            'fee_model_coverage_pct': 80.0,
+            'fee_velocity_usd_per_hour_24h': 2.0,
+            'active_pct_24h': 60.0,
+            'fee_velocity_usd_per_hour_6h': 4.0,
+            'active_pct_6h': 20.0,
+        })
+        self.assertEqual(rows[1]['blended_fee_velocity_usd_per_hour'], 7.0)
+        self.assertEqual(rows[1]['blended_net_usd'], 10.0)
+        self.assertEqual(rows[1]['fee_model_coverage_pct'], 70.0)
+        self.assertNotIn('one_sided_usdc', {r['side'] for r in rows})
+
+    def test_blend_rows_excludes_rows_missing_from_one_window(self):
+        self.assertEqual(blend_rows({
+            '24': [planner_row('two_sided', 2.4, net=1.0, velocity=1.0)],
+            '6': [planner_row('one_sided_hype', 2.4, net=100.0, velocity=100.0)],
+        }), [])
 
     def test_fees_accrue_only_in_range(self):
         ticks = [tick(i, 100.0 * (1.002 ** i)) for i in range(24)]

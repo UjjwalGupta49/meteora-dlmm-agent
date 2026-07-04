@@ -18,7 +18,8 @@ HOW_TO_USE = (
     "Cross-pool comparisons must compare rows at equal price_range_pct "
     "— never equal radius across different bin steps. "
     "Rows are replay forecasts only — large width_bins (especially on small bin-step pools) may exceed the on-chain per-position width cap; the executor simulation is the arbiter (InvalidPositionWidth/InvalidRealloc), and a rejection at one width says nothing about narrower widths. "
-    "Fee share is concentration-aware where bin-depth history exists (see fee_model_coverage_pct per row); rows with low coverage fall back to pool-TVL share physics, which understates concentrated positions — prefer comparisons where coverage is high."
+    "Fee share is concentration-aware where bin-depth history exists (see fee_model_coverage_pct per row); rows with low coverage fall back to pool-TVL share physics, which understates concentrated positions — prefer comparisons where coverage is high. "
+    "With --hours as a comma list, blended_rows joins windows at equal (side, price_range_pct) and ranks by blended net — the top on-chain-feasible blended row is the default entry shape; deviations need a journaled reason."
 )
 
 
@@ -161,31 +162,96 @@ def radii_for_range_pcts(pcts, bin_step):
     return list(dict.fromkeys(radii))
 
 
+def blend_rows(window_rows):
+    rows_by_window = {}
+    common_keys = None
+    for window, rows in window_rows.items():
+        by_key = {}
+        for row in rows:
+            key = (row.get('side'), row.get('price_range_pct'))
+            if key[0] is None or key[1] is None:
+                continue
+            by_key[key] = row
+        rows_by_window[window] = by_key
+        keys = set(by_key)
+        common_keys = keys if common_keys is None else common_keys & keys
+    out = []
+    for key in common_keys or set():
+        joined = [rows_by_window[window][key] for window in window_rows]
+        first = joined[0]
+        row = {
+            'side': first['side'],
+            'radius': first['radius'],
+            'width_bins': first['width_bins'],
+            'price_range_pct': first['price_range_pct'],
+            'blended_fee_velocity_usd_per_hour': round(
+                sum(r['fee_velocity_usd_per_hour'] for r in joined) / len(joined), 6,
+            ),
+            'blended_net_usd': round(sum(r['net_usd'] for r in joined) / len(joined), 6),
+            'fee_model_coverage_pct': min(r['fee_model_coverage_pct'] for r in joined),
+        }
+        for window, source in zip(window_rows, joined):
+            row[f'fee_velocity_usd_per_hour_{window}h'] = source['fee_velocity_usd_per_hour']
+            row[f'active_pct_{window}h'] = source['active_pct']
+        out.append(row)
+    out.sort(key=lambda r: (-r['blended_net_usd'], r['side'], r['price_range_pct']))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--pool', required=True)
     ap.add_argument('--usd', type=float, required=True)
-    ap.add_argument('--hours', type=float, default=24)
+    ap.add_argument('--hours', default=24)
     ap.add_argument('--radii')
     ap.add_argument('--range-pcts', default='1.2,2.4,3.6,4.8,6.0')
     ap.add_argument('--features', default='history/features.jsonl')
     args = ap.parse_args()
 
-    ticks, _, _, bin_step = latest_window(ROOT / args.features, args.hours, args.pool)
-    radii = (
-        parse_radii(args.radii)
-        if args.radii is not None
-        else radii_for_range_pcts(parse_range_pcts(args.range_pcts), bin_step)
-    )
-    result = plan(ticks, args.usd, radii, bin_step, window_hours=args.hours)
-    if result.get('ok') is False:
-        print(json.dumps(result, sort_keys=True))
+    hour_tokens = [h.strip() for h in str(args.hours).split(',') if h.strip()]
+    try:
+        parsed_hours = [float(h) for h in hour_tokens]
+    except ValueError:
+        ap.error('--hours must be a number or comma list of numbers')
+    if not parsed_hours:
+        ap.error('--hours must be a number or comma list of numbers')
+
+    if len(parsed_hours) == 1:
+        hours = args.hours if not isinstance(args.hours, str) else parsed_hours[0]
+        ticks, _, _, bin_step = latest_window(ROOT / args.features, hours, args.pool)
+        radii = (
+            parse_radii(args.radii)
+            if args.radii is not None
+            else radii_for_range_pcts(parse_range_pcts(args.range_pcts), bin_step)
+        )
+        result = plan(ticks, args.usd, radii, bin_step, window_hours=hours)
+        if result.get('ok') is False:
+            print(json.dumps(result, sort_keys=True))
+            return 0
+        print(json.dumps({
+            'pool': args.pool,
+            'window_hours': hours,
+            'ticks': result['ticks'],
+            'rows': result['rows'],
+            'how_to_use': HOW_TO_USE,
+        }, sort_keys=True))
         return 0
+
+    features_path = ROOT / args.features
+    windows = {}
+    window_rows = {}
+    radii = parse_radii(args.radii) if args.radii is not None else None
+    for label, hours in zip(hour_tokens, parsed_hours):
+        ticks, _, _, bin_step = latest_window(features_path, hours, args.pool)
+        if radii is None:
+            radii = radii_for_range_pcts(parse_range_pcts(args.range_pcts), bin_step)
+        result = plan(ticks, args.usd, radii, bin_step, window_hours=hours)
+        windows[label] = result
+        window_rows[label] = result.get('rows', [])
     print(json.dumps({
         'pool': args.pool,
-        'window_hours': args.hours,
-        'ticks': result['ticks'],
-        'rows': result['rows'],
+        'windows': windows,
+        'blended_rows': blend_rows(window_rows),
         'how_to_use': HOW_TO_USE,
     }, sort_keys=True))
     return 0
