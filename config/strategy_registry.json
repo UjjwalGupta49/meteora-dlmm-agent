@@ -55,9 +55,7 @@
         "enter_when_flat_or_when_adding_exposure_is_justified",
         "use_up_to_configured_250_per_position_cap",
         "multiple_positions_allowed_when_each_passes_gates",
-        "do_not_require_consider_enter_from_lab",
-        "do_not_require_positive_momentum",
-        "do_not_require_volume_reacceleration",
+        "entry_must_clear_expected_costs_per_hermes_doctrine",
         "do_not_block_adds_because_another_position_is_open"
       ],
       "display_name": "Low-criteria live LP (learning)",
@@ -145,7 +143,7 @@
     },
     {
       "behavior_notes": "Multiple concurrent positions allowed when each candidate passes gates.",
-      "enabled": true,
+      "enabled": false,
       "entry_lens": "permissive_momentum_or_fee_probe",
       "evaluation_notes": [
         "loosened bootstrap mode: positive pool fee velocity with clean hard gates is enough for a small probe; do not wait for perfect CEX volume/RSI/MACD alignment",
@@ -218,11 +216,13 @@
         "style": "moderate_width_centered_near_active_bin",
         "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
       },
+      "retired_reason": "scorecard 2026-07-03: n=3 closed, 0% avg active-at-bin — pool fee spikes did not convert to position earnings",
       "sizing": {
         "default_max_usd": 250,
         "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
         "note": "No lower strategy cap; executor enforces $250 per-position cap."
       },
+      "status": "retired",
       "thesis": "Fees can compensate LP directional/range risk when volume/fee velocity is improving and price action is not one-way adverse.",
       "version": 3
     },
