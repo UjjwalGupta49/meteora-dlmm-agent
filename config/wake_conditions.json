@@ -30,6 +30,7 @@
   "entry_opportunity_min_usd": 25,
   "entry_opportunity_reference_range_pct": 1.2,
   "fee_velocity_growth_ratio": 3.0,
+  "fee_velocity_sustained_ticks": 2,
   "flat_entry_review_interval_seconds": 3600,
   "flat_entry_review_wakes": true,
   "idle_wallet_min_usd": 100,

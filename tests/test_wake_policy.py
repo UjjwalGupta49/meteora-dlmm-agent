@@ -225,6 +225,66 @@ class WakePolicyTests(unittest.TestCase):
         policy=mw.validate_policy({'schema_version':1,'enabled_conditions':['entry_opportunity'],'cooldown_seconds':0})
         for key,value in mw.ENTRY_OPPORTUNITY_DEFAULTS.items():
             self.assertEqual(policy[key], value)
+    def _fee_velocity_policy(self, sustained_ticks=2, ratio=3.0):
+        return {'enabled_conditions':['fee_velocity_change'],'cooldown_seconds':3600,'schema_version':1,'fee_velocity_growth_ratio':ratio,'fee_velocity_sustained_ticks':sustained_ticks}
+    def _fee_velocity_packet(self, level, change_pct):
+        pkt=self.make_packet()
+        pkt['sources']={'market_data':{'ok':True,'data':{}},'jupiter':{'ok':True,'data':{}},'meteora':{'ok':True,'data':[]},'rpc_wallet_public':{'ok':True,'data':{}}}
+        pkt['derived']['fee_generation']={'fee_velocity_usd_per_hour':level,'fee_velocity_change_pct':change_pct}
+        pkt['derived']['price_source_disagreement_bps']=0
+        return pkt
+    def _fee_velocity_eval(self, pkt, policy, now):
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            return mw.evaluate(pkt, policy, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+    def test_fee_velocity_spike_step_and_decay_clears_without_reason(self):
+        policy=self._fee_velocity_policy(); now=1_700_000_000_000
+        first=self._fee_velocity_eval(self._fee_velocity_packet(2700.0, 2600.0), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        self.assertFalse(any(r.get('code')=='fee_velocity_change' for r in first['reasons']))
+        second=self._fee_velocity_eval(self._fee_velocity_packet(100.0, -96.0), policy, now+300000)
+        self.assertFalse(any(r.get('code')=='fee_velocity_change' for r in second['reasons']))
+        st=second.get('_wake_condition_state') or {}
+        self.assertNotIn('fee_velocity_spike_since_ms', st)
+    def test_fee_velocity_spike_step_and_hold_emits_sustained_reason(self):
+        policy=self._fee_velocity_policy(); now=1_700_000_000_000
+        first=self._fee_velocity_eval(self._fee_velocity_packet(400.0, 300.0), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        self.assertFalse(any(r.get('code')=='fee_velocity_change' for r in first['reasons']))
+        second=self._fee_velocity_eval(self._fee_velocity_packet(400.0, 0.0), policy, now+300000)
+        reasons=[r for r in second['reasons'] if r.get('code')=='fee_velocity_change']
+        self.assertEqual(len(reasons), 1)
+        reason=reasons[0]
+        self.assertTrue(reason.get('sustained'))
+        self.assertAlmostEqual(reason['spike_baseline'], 100.0)
+        self.assertEqual(reason['fee_velocity_change_pct'], 0.0)
+    def test_fee_velocity_spike_emit_clears_transient_state(self):
+        policy=self._fee_velocity_policy(); now=1_700_000_000_000
+        limits={'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}
+        pkt1=self._fee_velocity_packet(400.0, 300.0); pkt1['ts_ms']=now
+        pkt2=self._fee_velocity_packet(400.0, 0.0); pkt2['ts_ms']=now+300000
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            first=mw.evaluate(pkt1, policy, limits, apply_cd=False, external_state=False)
+        self.assertFalse(any(r.get('code')=='fee_velocity_change' for r in first['reasons']))
+        self.assertIn('fee_velocity_spike_since_ms', policy.get('_transient_wake_condition_state', {}))
+        with mock.patch.object(mw, 'now_ms', return_value=now+300000):
+            second=mw.evaluate(pkt2, policy, limits, apply_cd=False, external_state=False)
+        reasons=[r for r in second['reasons'] if r.get('code')=='fee_velocity_change']
+        self.assertEqual(len(reasons), 1)
+        self.assertTrue(reasons[0].get('sustained'))
+        st=policy.get('_transient_wake_condition_state') or {}
+        self.assertNotIn('fee_velocity_spike_since_ms', st)
+    def test_fee_velocity_spike_oscillation_guard_negative_change_no_reason(self):
+        policy=self._fee_velocity_policy(); now=1_700_000_000_000
+        first=self._fee_velocity_eval(self._fee_velocity_packet(2700.0, 2600.0), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._fee_velocity_eval(self._fee_velocity_packet(150.0, -96.0), policy, now+300000)
+        self.assertFalse(any(r.get('code')=='fee_velocity_change' for r in second['reasons']))
+    def test_fee_velocity_sustained_ticks_one_legacy_immediate(self):
+        policy=self._fee_velocity_policy(sustained_ticks=1); now=1_700_000_000_000
+        ev=self._fee_velocity_eval(self._fee_velocity_packet(400.0, 300.0), policy, now)
+        reasons=[r for r in ev['reasons'] if r.get('code')=='fee_velocity_change']
+        self.assertEqual(len(reasons), 1)
+        self.assertNotIn('sustained', reasons[0])
     def test_idle_wallet_capital_wakes_with_positions_and_idle_usdc(self):
         pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
         ev=mw.evaluate(self._review_packet(), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
