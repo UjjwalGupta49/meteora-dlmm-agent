@@ -22,6 +22,7 @@ FORBIDDEN_ENV={'SOLANA_PRIVATE_KEY_BS58','SOLANA_PRIVATE_KEY_BS64','PRIVATE_KEY'
 PUBLIC_ENV_ALLOWLIST={'SOLANA_PUBLIC_KEY','SOLANA_RPC_URL'}
 IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','idle_wallet_capital','claim_fees_due','strategy_recommendation','invalidation_breach'}
 DEFAULT_MAX_ECON_OOR_HOURS=2.0
+DEFAULT_MIN_POSITION_FEE_VELOCITY_USD_PER_HOUR=0.002
 PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change')
 COOLDOWN_STATE_TTL_MS=24*60*60*1000
 
@@ -367,6 +368,9 @@ def add_histories(packet, prev_packet):
     prevd=(prev_packet or {}).get('derived') or {}; d=packet['derived']; old_hist=prevd.get('short_history') or {}
     d['short_history']={'base_price_usd':(old_hist.get('base_price_usd') or old_hist.get('sol_price_usd') or [])[-11:]+[d.get('base_price_usd')],'tvl_usd':(old_hist.get('tvl_usd') or [])[-11:]+[sum(p.get('tvl_usd') or 0 for p in d.get('pools',[]))],'claimable_fee_usd':(old_hist.get('claimable_fee_usd') or [])[-11:]+[sum(p.get('claimable_fee_usd') or 0 for p in d.get('positions',[]))]}
     prev_ts=(prev_packet or {}).get('ts_ms'); dt=max((packet['ts_ms']-prev_ts)/1000,1) if prev_ts else None
+    for pos in d.get('positions',[]) or []:
+        delta=pos.get('claimable_fee_delta_usd')
+        pos['position_fee_velocity_usd_per_hour']=(float(delta)/dt*3600 if dt and delta is not None else None)
     position_fees=sum(p.get('claimable_fee_delta_usd') or 0 for p in d.get('positions',[]))
     pool_fee_velocity=sum(p.get('fee_velocity_usd_per_hour') or 0 for p in d.get('pools',[]) if p.get('pair_ok'))
     top_pool=max((p for p in d.get('pools',[]) if p.get('pair_ok')), key=lambda p:p.get('fee_velocity_usd_per_hour') or 0, default=None)
@@ -421,8 +425,13 @@ def magnitude_severity(value, threshold, base='medium'):
         pass
     return base
 
-def track_invalidation_breaches(positions, now_ms):
+def track_invalidation_breaches(positions, now_ms, limits=None):
     registry=load_json(Path('state/invalidation_registry.json'), {})
+    enforcement_cfg=((limits or {}).get('invalidation_enforcement') or {})
+    try:
+        min_fee_velocity=float(enforcement_cfg.get('min_position_fee_velocity_usd_per_hour') or DEFAULT_MIN_POSITION_FEE_VELOCITY_USD_PER_HOUR)
+    except Exception:
+        min_fee_velocity=DEFAULT_MIN_POSITION_FEE_VELOCITY_USD_PER_HOUR
     changed=False; reasons=[]; active={p.get('position'): p for p in (positions or []) if p.get('position')}
     for pos_addr, pos in active.items():
         entry=registry.get(pos_addr)
@@ -442,6 +451,17 @@ def track_invalidation_breaches(positions, now_ms):
             del entry['econ_oor_since_ms']; changed=True
             if entry.get('breached_ms') is not None:
                 del entry['breached_ms']; changed=True
+        velocity=pos.get('position_fee_velocity_usd_per_hour')
+        if velocity is not None:
+            try:
+                velocity=float(velocity)
+            except Exception:
+                continue
+            if velocity < min_fee_velocity:
+                if not entry.get('low_velocity_since_ms'):
+                    entry['low_velocity_since_ms']=now_ms; changed=True
+            elif entry.get('low_velocity_since_ms') is not None:
+                del entry['low_velocity_since_ms']; changed=True
     return reasons, registry if changed else None
 
 def persist_invalidation_registry(registry):
@@ -567,7 +587,7 @@ def persist_cooldown_state(state):
 def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
     now=now_ms(); registry_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
     if external_state and 'invalidation_breach' in set(policy.get('enabled_conditions') or []):
-        breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now)
+        breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now, limits)
         reasons.extend(breach_reasons)
     if apply_cd: reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now, load_json(Path('state/wake_cooldowns.json'), {}))
     d=packet.get('derived') or {}; m=d.get('market') or {}

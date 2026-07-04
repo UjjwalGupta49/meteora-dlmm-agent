@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.invalidation_enforcer import enforcement_due
+from scripts.invalidation_enforcer import attempt_key, enforcement_due
 
 
 NOW = 10_000_000
@@ -61,6 +61,37 @@ class InvalidationEnforcerTests(unittest.TestCase):
         due = enforcement_due(registry(since, 1.5), open_positions, [], {}, NOW, CFG)
         self.assertEqual(len(due), 1)
         self.assertEqual(due[0]['threshold'], 6.0)
+
+    def test_low_velocity_due_when_over_threshold(self):
+        since = NOW - 25 * HOUR_MS
+        reg = {'POS': {'pool': 'POOL', 'low_velocity_since_ms': since}}
+        due = enforcement_due(reg, [{'position': 'POS', 'pool': 'POOL'}], [], {}, NOW, CFG)
+        self.assertEqual(len(due), 1)
+        self.assertEqual(due[0]['reason'], 'low_velocity')
+        self.assertEqual(due[0]['threshold'], 24.0)
+
+    def test_low_velocity_not_due_when_younger_than_threshold(self):
+        since = NOW - 23 * HOUR_MS
+        reg = {'POS': {'pool': 'POOL', 'low_velocity_since_ms': since}}
+        due = enforcement_due(reg, [{'position': 'POS', 'pool': 'POOL'}], [], {}, NOW, CFG)
+        self.assertEqual(due, [])
+
+    def test_both_clocks_have_distinct_dedup_keys(self):
+        since = NOW - 25 * HOUR_MS
+        reg = {'POS': {'pool': 'POOL', 'econ_oor_since_ms': since, 'low_velocity_since_ms': since}}
+        due = enforcement_due(reg, [{'position': 'POS', 'pool': 'POOL'}], [], {}, NOW, CFG)
+        self.assertEqual({item['reason'] for item in due}, {'econ_oor', 'low_velocity'})
+        self.assertEqual(len({attempt_key(item) for item in due}), 2)
+
+    def test_low_velocity_threshold_respects_entry_override(self):
+        since = NOW - 3 * HOUR_MS
+        open_positions = [{'position': 'POS', 'pool': 'POOL'}]
+        reg = {'POS': {'pool': 'POOL', 'low_velocity_since_ms': since, 'max_low_velocity_hours': 1.0}}
+        self.assertEqual(enforcement_due(reg, open_positions, [], {}, NOW, CFG), [])
+        reg['POS']['max_low_velocity_hours'] = 0.5
+        due = enforcement_due(reg, open_positions, [], {}, NOW, CFG)
+        self.assertEqual(len(due), 1)
+        self.assertEqual(due[0]['threshold'], 2.0)
 
 
 if __name__ == '__main__':

@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ATTEMPTS_PATH = ROOT / 'state' / 'invalidation_enforcements.json'
+DEFAULT_MAX_LOW_VELOCITY_HOURS = 6.0
 
 
 def load_json(path: Path, default):
@@ -78,34 +79,47 @@ def enforcement_due(
     for position, entry in (registry or {}).items():
         if not isinstance(entry, dict):
             continue
-        since_ms = entry.get('econ_oor_since_ms')
-        if not isinstance(since_ms, int):
-            continue
         open_row = open_by_position.get(position)
         if not open_row:
-            continue
-        try:
-            max_hours = float(entry.get('max_econ_oor_hours') or 2.0)
-        except Exception:
-            max_hours = 2.0
-        hours = (now_ms - since_ms) / 3600000.0
-        threshold = after_multiple * max_hours
-        if hours < threshold:
-            continue
-        if any(decision_acted_on_position(row, position, since_ms) for row in decision_rows):
-            continue
-        if f'{position}:{since_ms}' in (attempts or {}):
             continue
         pool = entry.get('pool') or open_row.get('pool')
         if not pool:
             continue
-        due.append({
-            'position': position,
-            'pool': pool,
-            'hours': hours,
-            'threshold': threshold,
-        })
+        clocks = [
+            ('econ_oor', 'econ_oor_since_ms', 'max_econ_oor_hours', 2.0),
+            ('low_velocity', 'low_velocity_since_ms', 'max_low_velocity_hours', DEFAULT_MAX_LOW_VELOCITY_HOURS),
+        ]
+        for reason, since_key, hours_key, default_hours in clocks:
+            since_ms = entry.get(since_key)
+            if not isinstance(since_ms, int):
+                continue
+            try:
+                max_hours = float(entry.get(hours_key) or cfg.get(hours_key) or default_hours)
+            except Exception:
+                max_hours = default_hours
+            hours = (now_ms - since_ms) / 3600000.0
+            threshold = after_multiple * max_hours
+            if hours < threshold:
+                continue
+            if any(decision_acted_on_position(row, position, since_ms) for row in decision_rows):
+                continue
+            key = f'{position}:{reason}:{since_ms}'
+            legacy_key = f'{position}:{since_ms}'
+            if key in (attempts or {}) or (reason == 'econ_oor' and legacy_key in (attempts or {})):
+                continue
+            due.append({
+                'position': position,
+                'pool': pool,
+                'hours': hours,
+                'threshold': threshold,
+                'reason': reason,
+                'since_ms': since_ms,
+            })
     return due
+
+
+def attempt_key(item: dict) -> str:
+    return f"{item['position']}:{item.get('reason', 'econ_oor')}:{item['since_ms']}"
 
 
 def stdout_tail(text: str, limit: int = 300) -> str:
@@ -137,17 +151,24 @@ def notify(event: str, message: str, dedupe_key: str, min_interval_seconds: int)
 
 
 def journal_decision(item: dict, returncode: int) -> None:
-    reason = (
-        f"Deterministic invalidation close after economically OOR "
-        f"{item['hours']:.1f}h >= {item['threshold']:.1f}h."
-    )
+    if item.get('reason') == 'low_velocity':
+        rationale = (
+            f"Deterministic invalidation close after low fee velocity "
+            f"{item['hours']:.1f}h >= {item['threshold']:.1f}h."
+        )
+    else:
+        rationale = (
+            f"Deterministic invalidation close after economically OOR "
+            f"{item['hours']:.1f}h >= {item['threshold']:.1f}h."
+        )
     record = {
         'action': 'close',
         'strategy_id': 'deterministic_invalidation_close',
+        'reason': item.get('reason', 'econ_oor'),
         'pool': item['pool'],
         'position': item['position'],
         'wake_reasons': ['invalidation_enforcement'],
-        'rationale': reason,
+        'rationale': rationale,
         'execution_status': {
             'position': item['position'],
             'returncode': returncode,
@@ -191,7 +212,7 @@ def main() -> int:
     due = enforcement_due(registry, open_positions, decisions, attempts, now_ms, cfg)
     enforced = 0
     for item in due:
-        key = f"{item['position']}:{registry[item['position']]['econ_oor_since_ms']}"
+        key = attempt_key(item)
         try:
             proc = close_position(item)
             attempts[key] = {
@@ -211,10 +232,11 @@ def main() -> int:
 
         returncode = proc.returncode if proc is not None else -1
         journal_decision(item, returncode)
+        reason_label = 'low fee velocity' if item.get('reason') == 'low_velocity' else 'economically OOR'
         notify(
             'invalidation_enforced',
             f"Position {item['position'][:8]}... deterministic close attempted after "
-            f"{item['hours']:.1f}h economically OOR (threshold {item['threshold']:.1f}h), rc={returncode}.",
+            f"{item['hours']:.1f}h {reason_label} (threshold {item['threshold']:.1f}h), rc={returncode}.",
             f"invalidation_enforced:{item['position']}",
             6 * 3600,
         )

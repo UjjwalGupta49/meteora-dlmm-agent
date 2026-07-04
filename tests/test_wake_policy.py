@@ -120,6 +120,32 @@ class WakePolicyTests(unittest.TestCase):
                 self.assertNotIn('breached_ms', reg['POS1'])
             finally:
                 mw.ROOT=old
+    def test_low_velocity_clock_stamps_once(self):
+        now=1_700_000_000_000
+        limits={'invalidation_enforcement': {'min_position_fee_velocity_usd_per_hour': 0.002}}
+        pos={'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': False, 'position_fee_velocity_usd_per_hour': 0.001}
+        _, reg=mw.track_invalidation_breaches([pos], now, limits)
+        self.assertEqual(reg['POS1']['low_velocity_since_ms'], now)
+        (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps(reg))
+        _, reg2=mw.track_invalidation_breaches([pos], now + 3600000, limits)
+        self.assertIsNone(reg2)
+
+    def test_low_velocity_clock_clears_on_recovery(self):
+        now=1_700_000_000_000
+        (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps({'POS1': {'low_velocity_since_ms': now - 3600000}}))
+        limits={'invalidation_enforcement': {'min_position_fee_velocity_usd_per_hour': 0.002}}
+        pos={'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': False, 'position_fee_velocity_usd_per_hour': 0.002}
+        _, reg=mw.track_invalidation_breaches([pos], now, limits)
+        self.assertNotIn('low_velocity_since_ms', reg['POS1'])
+
+    def test_missing_velocity_leaves_low_velocity_clock_untouched(self):
+        now=1_700_000_000_000
+        original={'POS1': {'low_velocity_since_ms': now - 3600000}}
+        (mw.ROOT/'state/invalidation_registry.json').write_text(json.dumps(original))
+        pos={'position': 'POS1', 'pool': 'P1', 'economically_out_of_range': False}
+        _, reg=mw.track_invalidation_breaches([pos], now, {'invalidation_enforcement': {}})
+        self.assertIsNone(reg)
+        self.assertEqual(json.loads((mw.ROOT/'state/invalidation_registry.json').read_text()), original)
     def test_invalid_policy_falls_back(self):
         with tempfile.TemporaryDirectory() as td:
             old=mw.ROOT; mw.ROOT=Path(td)
