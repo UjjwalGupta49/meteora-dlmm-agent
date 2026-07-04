@@ -17,6 +17,10 @@ needs to parse it anymore.
 from __future__ import annotations
 import argparse, json, os
 from pathlib import Path
+try:
+    from scripts.market_watch import BASE, QUOTE, ui
+except ModuleNotFoundError:
+    from market_watch import BASE, QUOTE, ui
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +33,19 @@ POSITION_FIELDS = (
 )
 
 
+def active_bin_depth_usd(pool: dict, base_price: float | None) -> float | None:
+    if 'active_bin_depth_usd' in pool:
+        return pool.get('active_bin_depth_usd')
+    active = pool.get('activeBin') or {}
+    tx = pool.get('tokenX') or {}
+    ty = pool.get('tokenY') or {}
+    if active.get('xAmount') is None or active.get('yAmount') is None or tx.get('decimals') is None or ty.get('decimals') is None:
+        return None
+    if base_price is None and (tx.get('mint') == BASE or ty.get('mint') == BASE):
+        return None
+    return (ui(active.get('xAmount'), tx.get('decimals')) * (base_price if tx.get('mint') == BASE else 1 if tx.get('mint') == QUOTE else 0)) + (ui(active.get('yAmount'), ty.get('decimals')) * (base_price if ty.get('mint') == BASE else 1 if ty.get('mint') == QUOTE else 0))
+
+
 def strip_packet(packet: dict) -> dict | None:
     ts = packet.get('ts_ms')
     if not isinstance(ts, int) or ts <= 0:
@@ -36,6 +53,7 @@ def strip_packet(packet: dict) -> dict | None:
     derived = packet.get('derived') or {}
     market = derived.get('market') or {}
     fee = derived.get('fee_generation') or {}
+    base_price = derived.get('hype_price_usd')
     positions = []
     for p in derived.get('positions') or []:
         # keep only known fields, preserving field-absence semantics: the
@@ -58,7 +76,9 @@ def strip_packet(packet: dict) -> dict | None:
             'pools': [{
                 'pool': p.get('pool'),
                 'tvl_usd': p.get('tvl_usd'),
+                'active_bin_depth_usd': active_bin_depth_usd(p, base_price),
                 'fee_velocity_usd_per_hour': p.get('fee_velocity_usd_per_hour'),
+                'fee_per_dollar_per_hour': p.get('fee_per_dollar_per_hour'),
                 'binStep': p.get('binStep'),
             } for p in derived.get('pools') or []],
             'fee_generation': {

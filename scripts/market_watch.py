@@ -325,9 +325,10 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
     for pool in data:
         ok=pair_ok(pool)
         if not ok: pair_errors.append({'pool':pool.get('pool'),'tokenX':pool.get('tokenX'),'tokenY':pool.get('tokenY')})
-        active=(pool.get('activeBin') or {}).get('binId'); tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{})
+        active_bin=pool.get('activeBin') or {}; active=active_bin.get('binId'); tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{})
         reserve_x=(pool.get('reserves') or {}).get('xAmount') or {}; reserve_y=(pool.get('reserves') or {}).get('yAmount') or {}
         tvl=(ui(reserve_x.get('raw'), tx.get('decimals')) * (base_price if tx.get('mint')==BASE else 1 if tx.get('mint')==QUOTE else 0)) + (ui(reserve_y.get('raw'), ty.get('decimals')) * (base_price if ty.get('mint')==BASE else 1 if ty.get('mint')==QUOTE else 0))
+        active_bin_depth_usd=None if active_bin.get('xAmount') is None or active_bin.get('yAmount') is None or tx.get('decimals') is None or ty.get('decimals') is None else (ui(active_bin.get('xAmount'), tx.get('decimals')) * (base_price if tx.get('mint')==BASE else 1 if tx.get('mint')==QUOTE else 0)) + (ui(active_bin.get('yAmount'), ty.get('decimals')) * (base_price if ty.get('mint')==BASE else 1 if ty.get('mint')==QUOTE else 0))
         market=pool_market.get(pool.get('pool')) or {}
         fee_info=pool.get('feeInfo') or {}
         total_fee_pct=_float(pool.get('dynamicFee'), _float(fee_info.get('baseFeeRatePercentage')))
@@ -341,7 +342,7 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
         fee_velocity_h1_usd_per_hour=volume_h1 * lp_fee_rate
         fee_velocity_usd_per_hour=fee_velocity_m5_usd_per_hour if volume_m5 > 0 else fee_velocity_h1_usd_per_hour
         fee_apr_estimate=(fee_velocity_usd_per_hour * 24 * 365 / tvl) if tvl else None
-        pools.append({'pool':pool.get('pool'),'pair_ok':ok,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_per_dollar_per_hour':(fee_velocity_usd_per_hour / tvl) if fee_velocity_usd_per_hour is not None and tvl and tvl > 0 else None,'fee_apr_estimate':fee_apr_estimate})
+        pools.append({'pool':pool.get('pool'),'pair_ok':ok,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'active_bin_depth_usd':active_bin_depth_usd,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_per_dollar_per_hour':(fee_velocity_usd_per_hour / tvl) if fee_velocity_usd_per_hour is not None and tvl and tvl > 0 else None,'fee_apr_estimate':fee_apr_estimate})
         if not ok: continue
         for pos in pool.get('positions') or []:
             lb=pos.get('lowerBinId'); ub=pos.get('upperBinId')
