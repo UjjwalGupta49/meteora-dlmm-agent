@@ -19,6 +19,7 @@ from pathlib import Path
 
 PASSIVE_LP_RANGE_LOW = 0.75
 PASSIVE_LP_RANGE_HIGH = 1.33
+MAX_ACCRUAL_GAP_HOURS = 2.0
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -98,7 +99,7 @@ def accrue_passive_lp_fees(baseline: dict, packet: dict, mark: dict) -> dict:
     ts = mark['ts_ms']
     last_ts = int(baseline['passive_lp_last_ts_ms'])
     if ts > last_ts and PASSIVE_LP_RANGE_LOW <= r <= PASSIVE_LP_RANGE_HIGH:
-        hours = (ts - last_ts) / 3_600_000.0
+        hours = min((ts - last_ts) / 3_600_000.0, MAX_ACCRUAL_GAP_HOURS)
         tvl = pool_tvl_usd(packet)
         fee_vel = float(((packet.get('derived') or {}).get('fee_generation') or {})
                         .get('fee_velocity_usd_per_hour') or 0)
@@ -147,8 +148,9 @@ def backfill(history_path: Path, baseline_path: Path, out_path: Path, min_interv
         if baseline is None:
             baseline = {'inception_ts_ms': mark['ts_ms'], 'total_usd': mark['total_usd'],
                         'hype_price_usd': mark['hype_price_usd'], 'sol_balance': mark['sol_balance'],
-                        'passive_lp_fees_usd': 0.0, 'passive_lp_last_ts_ms': mark['ts_ms'],
                         'note': 'backfilled from first valid history snapshot'}
+            baseline['passive_lp_fees_usd'] = 0.0
+            baseline['passive_lp_last_ts_ms'] = mark['ts_ms']
         if mark['ts_ms'] - last_ts < min_interval_ms:
             continue
         baseline = accrue_passive_lp_fees(baseline, packet or {}, mark)
