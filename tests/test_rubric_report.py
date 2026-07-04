@@ -32,6 +32,8 @@ class RubricReportTests(unittest.TestCase):
             'triggers': self.root / 'logs/watcher_triggers.jsonl',
             'decisions': self.root / 'logs/decisions.jsonl',
             'lesson_lint': self.root / 'state/lesson_lint.json',
+            'open_positions': self.root / 'state/open_positions.json',
+            'limits': self.root / 'config/trading_limits.json',
         }
 
     def build(self, now_ms=10_000_000_000, **files):
@@ -41,12 +43,16 @@ class RubricReportTests(unittest.TestCase):
             if content is None:
                 continue
             if isinstance(content, (dict, list)):
-                path.write_text(''.join(json.dumps(r) + '\n' for r in content) if isinstance(content, list) else json.dumps(content))
+                if key == 'open_positions':
+                    path.write_text(json.dumps(content))
+                else:
+                    path.write_text(''.join(json.dumps(r) + '\n' for r in content) if isinstance(content, list) else json.dumps(content))
             else:
                 path.write_text(content)
         return rr.build_report(
             p['ledger'], p['equity'], p['grades'], p['registry'], p['triggers'], p['decisions'],
             p['lesson_lint'],
+            p['open_positions'], p['limits'],
             now_ms=now_ms,
         )
 
@@ -145,6 +151,58 @@ class RubricReportTests(unittest.TestCase):
         # 100 * 48h * 50% = 2400 dollar-hours
         self.assertAlmostEqual(dead, 2400.0, places=0)
         self.assertFalse(report['tier2']['dead_capital_dollar_hours_7d']['pass'])
+
+    def test_tier2_pool_concentration_fails_above_bar(self):
+        report = self.build(
+            open_positions=[
+                {'pool': 'HYPE-USDC', 'value_usd': 31},
+                {'pool': 'HYPE-USDC', 'value_usd': 31},
+                {'pool': 'SOL-USDC', 'value_usd': 38},
+            ],
+            limits={'max_pool_share_pct': 60},
+        )
+        metric = report['tier2']['pool_concentration_pct']
+        self.assertEqual(metric['value'], 62.0)
+        self.assertEqual(metric['bar'], 60)
+        self.assertFalse(metric['pass'])
+        self.assertEqual(report['bars_met'], 0)
+        self.assertEqual(report['bars_total'], 1)
+
+    def test_tier2_pool_concentration_passes_balanced_book(self):
+        report = self.build(
+            open_positions=[
+                {'pool': 'HYPE-USDC', 'value_usd': 40},
+                {'pool': 'SOL-USDC', 'value_usd': 35},
+                {'pool': 'JUP-USDC', 'value_usd': 25},
+            ],
+            limits={'max_pool_share_pct': 60},
+        )
+        metric = report['tier2']['pool_concentration_pct']
+        self.assertEqual(metric['value'], 40.0)
+        self.assertTrue(metric['pass'])
+        self.assertEqual(report['bars_met'], 1)
+        self.assertEqual(report['bars_total'], 1)
+
+    def test_tier2_pool_concentration_empty_book_is_null(self):
+        report = self.build(open_positions=[], limits={'max_pool_share_pct': 60})
+        metric = report['tier2']['pool_concentration_pct']
+        self.assertIsNone(metric['value'])
+        self.assertEqual(metric['bar'], 60)
+        self.assertIsNone(metric['pass'])
+        self.assertEqual(report['bars_total'], 0)
+
+    def test_tier2_pool_concentration_uses_limit_bar(self):
+        report = self.build(
+            open_positions=[
+                {'pool': 'HYPE-USDC', 'value_usd': 55},
+                {'pool': 'SOL-USDC', 'value_usd': 45},
+            ],
+            limits={'max_pool_share_pct': 50},
+        )
+        metric = report['tier2']['pool_concentration_pct']
+        self.assertEqual(metric['value'], 55.0)
+        self.assertEqual(metric['bar'], 50)
+        self.assertFalse(metric['pass'])
 
     def test_tier3_wake_schema_quota(self):
         now = 10_000_000_000
