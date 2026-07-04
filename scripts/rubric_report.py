@@ -25,6 +25,7 @@ BAR_ACTIVE_CAPITAL_PCT = 85
 BAR_ECON_OOR_PCT = 5
 BAR_DEPLOYMENT_RATIO_PCT = 90
 BAR_ALPHA_VS_5050_BPS_PER_DAY = 0
+BAR_ALPHA_VS_HOLD_HYPE_BPS_PER_DAY = 0
 BAR_ALPHA_VS_PASSIVE_LP_BPS_PER_DAY = 20
 BAR_PREDICTION_HIT_RATE = 0.6
 BAR_PREDICTION_MIN_GRADED = 5
@@ -119,6 +120,9 @@ def tier1_from_equity(path: Path, now_ms: int) -> dict:
     nulls = {
         'deployment_ratio_pct': metric(None, BAR_DEPLOYMENT_RATIO_PCT, lambda v: v >= BAR_DEPLOYMENT_RATIO_PCT),
         'alpha_vs_5050_bps_per_day': metric(None, BAR_ALPHA_VS_5050_BPS_PER_DAY, lambda v: v > BAR_ALPHA_VS_5050_BPS_PER_DAY),
+        'alpha_vs_hold_hype_bps_per_day': metric(
+            None, BAR_ALPHA_VS_HOLD_HYPE_BPS_PER_DAY, lambda v: v > BAR_ALPHA_VS_HOLD_HYPE_BPS_PER_DAY,
+        ),
         'alpha_vs_passive_lp_bps_per_day': metric(
             None, BAR_ALPHA_VS_PASSIVE_LP_BPS_PER_DAY, lambda v: v >= BAR_ALPHA_VS_PASSIVE_LP_BPS_PER_DAY,
         ),
@@ -129,6 +133,7 @@ def tier1_from_equity(path: Path, now_ms: int) -> dict:
     first_alpha = last_alpha = None
     first_passive = last_passive = None
     first_pnl = last_pnl = None
+    first_hype_pnl = last_hype_pnl = None
 
     for row in iter_jsonl(path):
         ts = row.get('ts_ms')
@@ -148,6 +153,10 @@ def tier1_from_equity(path: Path, now_ms: int) -> dict:
             if first_pnl is None:
                 first_pnl = row
             last_pnl = row
+        if isinstance(row.get('pnl_vs_hold_hype'), (int, float)):
+            if first_hype_pnl is None:
+                first_hype_pnl = row
+            last_hype_pnl = row
 
     cutoff = (newest_ts if newest_ts is not None else now_ms) - DAY_MS
     deploy_vals = []
@@ -180,6 +189,14 @@ def tier1_from_equity(path: Path, now_ms: int) -> dict:
             delta_bps = (last_pnl['pnl_vs_5050'] - first_pnl['pnl_vs_5050']) / bench * 10000.0
             alpha_5050 = round(delta_bps / days, 4)
 
+    alpha_hold_hype = None
+    if first_hype_pnl and last_hype_pnl:
+        days = (last_hype_pnl['ts_ms'] - first_hype_pnl['ts_ms']) / DAY_MS
+        bench = first_hype_pnl.get('bench_hold_hype')
+        if days > 0 and isinstance(bench, (int, float)) and bench > 0:
+            delta_bps = (last_hype_pnl['pnl_vs_hold_hype'] - first_hype_pnl['pnl_vs_hold_hype']) / bench * 10000.0
+            alpha_hold_hype = round(delta_bps / days, 4)
+
     alpha_passive = None
     if first_passive and last_passive:
         days = (last_passive['ts_ms'] - first_passive['ts_ms']) / DAY_MS
@@ -195,6 +212,10 @@ def tier1_from_equity(path: Path, now_ms: int) -> dict:
         ),
         'alpha_vs_5050_bps_per_day': metric(
             alpha_5050, BAR_ALPHA_VS_5050_BPS_PER_DAY, lambda v: v > BAR_ALPHA_VS_5050_BPS_PER_DAY,
+        ),
+        'alpha_vs_hold_hype_bps_per_day': metric(
+            alpha_hold_hype, BAR_ALPHA_VS_HOLD_HYPE_BPS_PER_DAY,
+            lambda v: v > BAR_ALPHA_VS_HOLD_HYPE_BPS_PER_DAY,
         ),
         'alpha_vs_passive_lp_bps_per_day': metric(
             alpha_passive, BAR_ALPHA_VS_PASSIVE_LP_BPS_PER_DAY,

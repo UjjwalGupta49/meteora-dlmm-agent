@@ -10,6 +10,7 @@ Benchmarks are computed against a persisted inception baseline
 (state/equity_baseline.json, created on first run):
   bench_hold_usdc  — capital parked in USDC (constant)
   bench_hold_5050  — half USDC, half HYPE bought at inception price
+  bench_hold_hype  — all-in HYPE bought at inception price
   bench_passive_lp — wide two-sided LP opened once at inception, never touched
 This gives every LLM job a one-line answer to "are we beating doing nothing?"
 """
@@ -118,13 +119,16 @@ def with_benchmarks(mark: dict, baseline: dict) -> dict:
     price_ratio = mark['hype_price_usd'] / b_price if b_price > 0 else 1.0
     bench_usdc = b_total
     bench_5050 = b_total / 2.0 + (b_total / 2.0) * price_ratio
+    bench_hold_hype = b_total * price_ratio
     bench_passive = passive_lp_value(b_total, price_ratio) + float(baseline['passive_lp_fees_usd'])
     mark = dict(mark)
     mark['bench_hold_usdc'] = round(bench_usdc, 4)
     mark['bench_hold_5050'] = round(bench_5050, 4)
+    mark['bench_hold_hype'] = round(bench_hold_hype, 4)
     mark['bench_passive_lp'] = round(bench_passive, 4)
     mark['pnl_vs_usdc'] = round(mark['total_usd'] - bench_usdc, 4)
     mark['pnl_vs_5050'] = round(mark['total_usd'] - bench_5050, 4)
+    mark['pnl_vs_hold_hype'] = round(mark['total_usd'] - bench_hold_hype, 4)
     mark['pnl_vs_passive_lp'] = round(mark['total_usd'] - bench_passive, 4)
     return mark
 
