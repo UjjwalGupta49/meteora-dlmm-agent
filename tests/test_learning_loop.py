@@ -88,6 +88,66 @@ class PositionLedgerTests(unittest.TestCase):
             ledger, _ = pl.build_ledger(hist, td / "e.jsonl", td / "d.jsonl")
             self.assertAlmostEqual(ledger[0]["fees_observed_usd"], 3.0)  # +2.0 and +1.0
 
+    def test_pnl_vs_hold_negative_when_il_dominates(self):
+        """Two-sided entry, price rises: LP loses vs simply holding entry mix."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            hour = 3600 * 1000
+            # Entry: 2 HYPE + 100 USDC, value 250 -> implied price 75.
+            snaps = [snapshot(1000000, [position("A", value=250.0, x_ui=2.0, y_ui=100.0, claimable=0.0)])]
+            # Price rises to 90; LP rebalances to 1.2 HYPE + 142 USDC, value still 250.
+            snaps.append(snapshot(1000000 + hour, [position("A", value=250.0, x_ui=1.2, y_ui=142.0, claimable=0.5)]))
+            # Position closed (absent from final snapshot).
+            snaps.append(snapshot(1000000 + 2 * hour, []))
+            hist = td / "h.jsonl"
+            hist.write_text("".join(json.dumps(s) + "\n" for s in snaps))
+            (td / "e.jsonl").write_text("")
+            (td / "d.jsonl").write_text("")
+            ledger, _ = pl.build_ledger(hist, td / "e.jsonl", td / "d.jsonl")
+            row = ledger[0]
+            # hold = 2*90 + 100 = 280; pnl_vs_hold = (250 + 0.5) - 280 = -29.5
+            self.assertEqual(row["status"], "closed")
+            self.assertAlmostEqual(row["pnl_vs_hold_at_entry_usd"], -29.5)
+            self.assertGreater(row["realized_pnl_estimate_usd"], 0)
+
+    def test_pnl_vs_hold_all_usdc_entry(self):
+        """All-USDC entry needs no price; hold value is entry USDC."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            hour = 3600 * 1000
+            snaps = [snapshot(1000000, [position("A", value=250.0, x_ui=0.0, y_ui=250.0, claimable=0.0)])]
+            snaps.append(snapshot(1000000 + hour, [position("A", value=248.0, x_ui=0.0, y_ui=248.0, claimable=1.0)]))
+            snaps.append(snapshot(1000000 + 2 * hour, []))
+            hist = td / "h.jsonl"
+            hist.write_text("".join(json.dumps(s) + "\n" for s in snaps))
+            (td / "e.jsonl").write_text("")
+            (td / "d.jsonl").write_text("")
+            ledger, _ = pl.build_ledger(hist, td / "e.jsonl", td / "d.jsonl")
+            row = ledger[0]
+            # hold = 250; pnl_vs_hold = (248 + 1) - 250 = -1.0
+            self.assertAlmostEqual(row["pnl_vs_hold_at_entry_usd"], -1.0)
+
+    def test_pnl_vs_hold_none_when_entry_tokens_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            hour = 3600 * 1000
+            legacy_pos = {
+                "position": "A", "pool": "POOL1", "value_usd": 250.0,
+                "claimable_fee_usd": 0.0, "activeBinHasPositionLiquidity": True,
+                "economically_out_of_range": False,
+                "lowerBinId": -100, "upperBinId": -40,
+            }
+            snaps = [snapshot(1000000, [legacy_pos])]
+            snaps.append(snapshot(1000000 + hour, []))
+            hist = td / "h.jsonl"
+            hist.write_text("".join(json.dumps(s) + "\n" for s in snaps))
+            (td / "e.jsonl").write_text("")
+            (td / "d.jsonl").write_text("")
+            ledger, _ = pl.build_ledger(hist, td / "e.jsonl", td / "d.jsonl")
+            self.assertIsNone(ledger[0]["entry_token_x_ui"])
+            self.assertIsNone(ledger[0]["entry_token_y_ui"])
+            self.assertIsNone(ledger[0]["pnl_vs_hold_at_entry_usd"])
+
 
 class EquityMarkTests(unittest.TestCase):
     def test_mark_and_benchmarks(self):
@@ -123,6 +183,23 @@ class ScorecardTests(unittest.TestCase):
         self.assertAlmostEqual(by_side["one_sided_usdc"]["deployed_usd"], 600.0)
         notes = sc.evidence_notes(by_side, None)
         self.assertTrue(any("no two_sided positions" in n for n in notes))
+
+    def test_aggregate_pnl_vs_hold(self):
+        rows = [
+            {"side_at_entry": "two_sided", "status": "closed", "entry_value_usd": 250,
+             "fees_observed_usd": 1.0, "fee_yield_pct_per_day": 0.2, "active_time_pct": 40.0,
+             "econ_oor_time_pct": 50.0, "pnl_vs_hold_at_entry_usd": -10.0, "strategy_id": "a"},
+            {"side_at_entry": "two_sided", "status": "closed", "entry_value_usd": 250,
+             "fees_observed_usd": 2.0, "fee_yield_pct_per_day": 0.4, "active_time_pct": 60.0,
+             "econ_oor_time_pct": 20.0, "realized_pnl_estimate_usd": 1.5, "pnl_vs_hold_at_entry_usd": -5.0,
+             "strategy_id": "a"},
+            {"side_at_entry": "one_sided_usdc", "status": "open", "entry_value_usd": 100,
+             "fees_observed_usd": 0.5, "fee_yield_pct_per_day": 0.1, "active_time_pct": 20.0,
+             "econ_oor_time_pct": 70.0, "strategy_id": None},
+        ]
+        by_side = sc.aggregate(rows, "side_at_entry")
+        self.assertAlmostEqual(by_side["two_sided"]["pnl_vs_hold_at_entry_usd"], -15.0)
+        self.assertIsNone(by_side["one_sided_usdc"]["pnl_vs_hold_at_entry_usd"])
 
 
 class FeatureLabPredicateTests(unittest.TestCase):

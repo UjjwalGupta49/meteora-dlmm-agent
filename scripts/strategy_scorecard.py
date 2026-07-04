@@ -39,6 +39,7 @@ def aggregate(rows: list[dict], key: str) -> dict:
         actives = [m['active_time_pct'] for m in members if isinstance(m.get('active_time_pct'), (int, float))]
         oors = [m['econ_oor_time_pct'] for m in members if isinstance(m.get('econ_oor_time_pct'), (int, float))]
         realized = [m['realized_pnl_estimate_usd'] for m in members if isinstance(m.get('realized_pnl_estimate_usd'), (int, float))]
+        hold_pnl = [m['pnl_vs_hold_at_entry_usd'] for m in members if isinstance(m.get('pnl_vs_hold_at_entry_usd'), (int, float))]
         out[name] = {
             'n': len(members),
             'open': sum(1 for m in members if m.get('status') == 'open'),
@@ -49,6 +50,7 @@ def aggregate(rows: list[dict], key: str) -> dict:
             'avg_active_time_pct': round(sum(actives) / len(actives), 2) if actives else None,
             'avg_econ_oor_time_pct': round(sum(oors) / len(oors), 2) if oors else None,
             'realized_pnl_estimate_usd': round(sum(realized), 2) if realized else None,
+            'pnl_vs_hold_at_entry_usd': round(sum(hold_pnl), 2) if hold_pnl else None,
         }
     return out
 
