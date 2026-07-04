@@ -177,14 +177,14 @@ def health_alerts() -> None:
                        'dropped transactions.',
                        'stuck_pending', 24 * 3600)
             break
-    # Reflection accountability: the teacher missing its 12h slots silently was
+    # Reflection accountability: the teacher missing its 4h slots silently was
     # how the learning loop stalled for 10 days. Alert if it goes quiet.
     try:
         hb = Path('/root/.hermes/profiles/meteorareflect/cron/ticker_last_success')
-        if hb.exists() and now / 1000 - hb.stat().st_mtime > 26 * 3600:
+        if hb.exists() and now / 1000 - hb.stat().st_mtime > 10 * 3600:
             notify('reflection_down',
                    f'No successful reflection run in {(now / 1000 - hb.stat().st_mtime) / 3600:.0f}h '
-                   '(mandate is every 12h). The learning loop is not closing.',
+                   '(mandate is every 4h). The learning loop is not closing.',
                    'reflection_down', 24 * 3600)
     except Exception:
         pass

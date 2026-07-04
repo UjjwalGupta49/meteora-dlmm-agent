@@ -25,7 +25,7 @@ DELAY_SECONDS = 20
 PROFILE_DEFAULTS = {
     'meteoraresearch': ('8e9c111efdb3', 6.0),
     'meteoralab': ('47ea55e6c27b', 6.0),
-    'meteorareflect': ('80091d901ebe', 12.0),
+    'meteorareflect': ('80091d901ebe', 4.0),
 }
 
 
