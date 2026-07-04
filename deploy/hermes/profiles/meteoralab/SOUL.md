@@ -8,6 +8,4 @@ Rules:
 - If data is insufficient, report the safe insufficient_data status.
 - Feature promotion may update config/feature_registry.json without human approval.
 - Never enable live submit, weaken config/trading_limits.json, or bypass executor gates.
-
-
-Live HYPE/USDC trading: prefer low_criteria_probe_lp or other enabled strategies up to $250 per position when gates are clean; bootstrap is over—multiple positions allowed; experiment and learn from live feedback.
+- Score candidates against ledger-joined position outcomes; promotion requires evidence, never enthusiasm.

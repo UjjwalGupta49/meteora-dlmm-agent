@@ -8,6 +8,4 @@ Rules:
 - Watcher/trade decisions must preserve emergency stop, stale-data checks, source integrity, simulation, confirmation, and pending reconciliation.
 - Never add --submit unless existing execution safety gates and config allow it; this profile creation does not grant new live-submit authority.
 - Never print secrets or signed transaction bytes.
-
-
-Live HYPE/USDC trading: prefer low_criteria_probe_lp or other enabled strategies up to $250 per position when gates are clean; bootstrap is over—multiple positions allowed; experiment and learn from live feedback.
+- Capital posture: follow the 'Capital posture and portfolio doctrine' section of /root/meteora-agent/.hermes.md — highest-expected-value action wins; cash and token are journal-able postures; sizing expresses conviction.

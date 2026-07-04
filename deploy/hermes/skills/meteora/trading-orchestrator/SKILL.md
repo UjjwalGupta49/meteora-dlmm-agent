@@ -1,6 +1,6 @@
 ---
 name: trading-orchestrator
-description: Live-gated Meteora SOL/USDC trading orchestrator for the user's Hermes cron jobs. Load for trade-decision and reflection jobs; it routes optional market/trading skills on demand rather than preloading all of them.
+description: Live-gated Meteora trading orchestrator for the configured pair for the user's Hermes cron jobs. Load for trade-decision and reflection jobs; it routes optional market/trading skills on demand rather than preloading all of them.
 created_by: agent
 ---
 
@@ -15,9 +15,9 @@ Use this skill only for `/root/meteora-agent` LLM jobs: `meteora-trade-decision`
 4. Load only the extra skill needed for the current question:
    - `meteora-lp`: DLMM/LP concepts and terminology.
    - `meteora-typescript-sdk-actions`: Meteora SDK methods for pool reads, add/remove liquidity, claims, positions, and transaction building.
-   - `meteora-strategies`: strategy references, range/shape trade-offs, OOR handling, exit discipline.
-   - `binance-spot-api`: centralized SOLUSDT market context, candles, volume, order/stream read-only guidance.
-   - `jupiter-swap`: SOL/USDC quote/order/execute/retry semantics for necessary swaps.
+   - `meteora-strategies`: community memecoin-launch digest — consult only for DLMM shape mechanics (Spot/Curve/Bid-Ask trade-offs, OOR decision trees); its token-safety gates, pool-selection doctrine ('highest TVL'), and play-type tables do NOT apply to the configured single-pair universe.
+   - `binance-spot-api`: CEX market context from the market configured in `config/trading_limits.json` `market_data` (currently Binance USD-M futures HYPEUSDT); candles, volume, order/stream read-only guidance.
+   - `jupiter-swap`: quote/order/execute/retry semantics for necessary swaps.
    - `solana-kit`: RPC, transaction, signing, simulation, send/confirm, and confirmation patterns.
 
 Do not preload all six skills on every wake. Let the packet and wake reasons decide.
@@ -32,7 +32,7 @@ Ask compactly:
 Allowed decisions: `enter`, `hold`, `close`, `rebalance`, `claim_fees`, `swap`, `no_action`.
 
 ## Mandatory live safety
-- Universe is Meteora SOL/USDC only.
+- Universe is the pair and pools configured in `config/trading_limits.json` (currently Meteora DLMM HYPE/USDC only).
 - Hard limits are in `config/trading_limits.json`; reflection may not weaken them.
 - Enforce max $250 per position by default. Multiple active positions are allowed when each candidate position, source quality, pending-transaction state, and executor safety checks pass. Enforce a portfolio-level exposure cap only if max_total_exposure_usd is separately configured.
 - Emergency stop, stale-data checks, source disagreement checks, simulation, confirmation, and pending-transaction reconciliation are mandatory.
@@ -55,15 +55,15 @@ Live submission deliberately rejects SDK actions that build more than one transa
 Implementation pitfalls from verifier work are summarized in `references/live-execution-verifier-pitfalls.md`.
 
 ## Post-close review
-No post-trade cron exists. Whenever a close is observed, perform a compact review in the same trade-decision run: entry thesis, market regime, fees earned, SOL-denominated PnL, exit quality, what to repeat/avoid.
+No post-trade cron exists. Whenever a close is observed, perform a compact review in the same trade-decision run: entry thesis, market regime, fees earned, USD-denominated PnL (equity-curve convention), exit quality, what to repeat/avoid.
 
 ## Memory behavior
 Every completed trade-decision and reflection run compactly rewrites `MEMORY.md`. It must not become an append-only transcript. Use `honcho_conclude` only for repeated, high-confidence durable conclusions, not every run.
 
 ## Watcher and wake-policy rules
 - Market watch must never load signer material; only execution paths may load private-key env vars at the last responsible moment.
-- Chain state wins over local state. On every successful on-chain Meteora read, atomically sync `state/open_positions.json` from SDK position data. If Meteora read or SOL/USDC pair verification fails, mark sync unknown and block exposure-increasing actions.
-- Verify every configured pool by reading tokenX/tokenY mints and decimals; reject or flag non-SOL/USDC pools instead of trusting labels.
+- Chain state wins over local state. On every successful on-chain Meteora read, atomically sync `state/open_positions.json` from SDK position data. If Meteora read or configured-pair verification fails, mark sync unknown and block exposure-increasing actions.
+- Verify every configured pool by reading tokenX/tokenY mints and decimals against `config/trading_limits.json` `universe.allowed_mints`; reject pools whose mints do not match.
 - Range logic: active bin below lower or above upper is `out_of_range` and must wake; near-edge applies only while active is inside the position range.
 - Every enabled wake condition must have evaluator code and tests. If a threshold exists in config, replay must be able to re-evaluate it from stored packets.
 - Use stable condition/entity fingerprints and a 30-minute initial cooldown for persistent non-emergency noise. The first/new pending state, transition into out-of-range, and post-close event wake immediately; persistent repeats are cooled. Emergency stop is never suppressed.
