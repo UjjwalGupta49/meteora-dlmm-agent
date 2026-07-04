@@ -330,6 +330,21 @@ def refresh_total_fee_lamports(record):
     return total if found else None
 
 
+def fill_confirmed_signature_fees(record):
+    fees = {}
+    for item in record_signature_entries(record):
+        signature = item.get("signature")
+        if not signature or item.get("status") != "confirmed" or item.get("fee_lamports") is not None:
+            continue
+        if signature not in fees:
+            try:
+                fees[signature] = transaction_fee_lamports(signature)
+            except Exception:
+                fees[signature] = None
+        if fees[signature] is not None:
+            item["fee_lamports"] = fees[signature]
+
+
 def reconcile_pending():
     rows = pending()
     retained = []
@@ -346,11 +361,6 @@ def reconcile_pending():
                 item["status"] = "failed"
             elif status and status.get("confirmationStatus") in ("confirmed", "finalized"):
                 item["status"] = "confirmed"
-                if "fee_lamports" not in item:
-                    try:
-                        item["fee_lamports"] = transaction_fee_lamports(signature)
-                    except Exception:
-                        item["fee_lamports"] = None
             elif status is None:
                 # searchTransactionHistory=True and still not found: the chain
                 # has no trace of this signature.
@@ -358,6 +368,7 @@ def reconcile_pending():
             else:
                 item["status"] = "unknown"
         record["signatures"] = signatures
+        fill_confirmed_signature_fees(record)
         expected = int(record.get("transaction_count") or 0)
         confirmed = confirmed_signature_count(record)
         failed = any(item.get("status") == "failed" for item in signatures)
@@ -643,12 +654,14 @@ def update_intent(intent_id, **patch):
 def confirmed_result_signatures(result):
     confirmed = []
     statuses = result.get("signatureStatuses") or []
-    for index, signature in enumerate(result.get("signatures") or []):
-        status = statuses[index] if index < len(statuses) else None
-        if signature and (status == "confirmed" or result.get("confirmed")):
+    for index, entry in enumerate(result.get("signatures") or []):
+        signature = entry.get("signature") if isinstance(entry, dict) else entry
+        status = entry.get("status") if isinstance(entry, dict) else None
+        status = statuses[index] if index < len(statuses) else status
+        if signature and (status in ("confirmed", "finalized") or result.get("confirmed")):
             confirmed.append(signature)
     signature = result.get("signature")
-    if signature and result.get("confirmed"):
+    if signature and (result.get("confirmed") or result.get("status") in ("confirmed", "finalized")):
         confirmed.append(signature)
     return list(dict.fromkeys(confirmed))
 
@@ -669,9 +682,11 @@ def fees_for_confirmed_result(intent_id, signatures):
                     signature = item.get("signature")
                     if signature not in target or item.get("status") != "confirmed":
                         continue
-                    if "fee_lamports" not in item:
-                        item["fee_lamports"] = transaction_fee_lamports(signature)
-                        changed = True
+                    if item.get("fee_lamports") is None:
+                        fee = transaction_fee_lamports(signature)
+                        if fee is not None:
+                            item["fee_lamports"] = fee
+                            changed = True
                     fees[signature] = item.get("fee_lamports")
                 refresh_total_fee_lamports(record)
                 rows[index] = record

@@ -101,6 +101,21 @@ class PendingExpiryTests(unittest.TestCase):
         self.assertEqual(record['signatures'][0]['fee_lamports'], 5000)
         self.assertEqual(record['total_fee_lamports'], 5000)
 
+    def test_already_confirmed_signature_records_transaction_fee(self):
+        record = pending_record(age_hours=1, status='confirmed')
+        record['signatures'][0]['status'] = 'confirmed'
+
+        def rpc(method, _params):
+            if method == 'getTransaction':
+                return {'result': {'meta': {'fee': 5000}}}
+            raise AssertionError(method)
+
+        retained, archived = self.run_reconcile_rpc(record, rpc)
+        self.assertEqual(retained, [])
+        record = archived[0]['record']
+        self.assertEqual(record['signatures'][0]['fee_lamports'], 5000)
+        self.assertEqual(record['total_fee_lamports'], 5000)
+
     def test_fee_fetch_failure_does_not_block_reconcile(self):
         def rpc(method, _params):
             if method == 'getSignatureStatuses':
@@ -113,7 +128,25 @@ class PendingExpiryTests(unittest.TestCase):
         self.assertEqual(retained, [])
         record = archived[0]['record']
         self.assertEqual(record['status'], 'confirmed')
-        self.assertIsNone(record['signatures'][0]['fee_lamports'])
+        self.assertIsNone(record['signatures'][0].get('fee_lamports'))
+        self.assertNotIn('total_fee_lamports', record)
+
+    def test_already_confirmed_fee_fetch_failure_leaves_fee_unchanged(self):
+        record = pending_record(age_hours=1, status='confirmed')
+        record['signatures'][0]['status'] = 'confirmed'
+        original_signature = dict(record['signatures'][0])
+
+        def rpc(method, _params):
+            if method == 'getTransaction':
+                raise RuntimeError('rpc down')
+            raise AssertionError(method)
+
+        retained, archived = self.run_reconcile_rpc(record, rpc)
+        self.assertEqual(retained, [])
+        record = archived[0]['record']
+        self.assertEqual(record['status'], 'confirmed')
+        self.assertEqual(record['signatures'][0], original_signature)
+        self.assertNotIn('total_fee_lamports', record)
 
     def test_record_result_logs_confirmed_fee(self):
         with tempfile.TemporaryDirectory() as td:
@@ -135,6 +168,27 @@ class PendingExpiryTests(unittest.TestCase):
                 self.assertEqual(event['fee_lamports'], 5000)
                 self.assertNotIn('sol_price_used', event)
                 self.assertNotIn('fee_usd', event)
+            finally:
+                ex.ROOT = old
+
+    def test_record_result_logs_single_confirmed_signature_fee(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([{
+                'idempotency_key': 'k1',
+                'signatures': [{'index': 0, 'signature': 'sig1', 'status': 'confirmed'}],
+            }]))
+            try:
+                with mock.patch.object(ex, 'rpc_call', return_value={'result': {'meta': {'fee': 5000}}}):
+                    ex.record_result(
+                        'swap',
+                        {'submitted': True, 'confirmed': True, 'signature': 'sig1', 'status': 'confirmed'},
+                        {'intentId': 'k1'},
+                    )
+                event = json.loads((ex.ROOT / 'logs/executions.jsonl').read_text().splitlines()[0])
+                self.assertEqual(event['fee_lamports'], 5000)
             finally:
                 ex.ROOT = old
 
