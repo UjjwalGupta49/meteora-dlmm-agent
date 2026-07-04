@@ -117,6 +117,23 @@ def refresh_learning_artifacts() -> None:
             append_trigger_log({'event': 'learning_refresh_failed', 'cmd': cmd[1], 'error': type(exc).__name__})
 
 
+def enforce_invalidations() -> None:
+    try:
+        proc = subprocess.run(
+            ['python3', 'scripts/invalidation_enforcer.py'],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=360,
+        )
+        if proc.returncode != 0:
+            append_trigger_log({'event': 'invalidation_enforcer_failed',
+                                'returncode': proc.returncode,
+                                'stderr_tail': (proc.stderr or '')[-300:]})
+    except Exception as exc:
+        append_trigger_log({'event': 'invalidation_enforcer_failed', 'error': type(exc).__name__})
+
+
 def decision_acted_on_position(position: str, since_ms: int) -> bool:
     try:
         lines = (ROOT / 'logs' / 'decisions.jsonl').read_text().splitlines()
@@ -354,6 +371,7 @@ def main() -> int:
 
     refresh_learning_artifacts()
     health_alerts()
+    enforce_invalidations()
 
     try:
         summary = json.loads(proc.stdout)
