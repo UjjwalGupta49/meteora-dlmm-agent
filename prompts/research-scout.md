@@ -19,3 +19,4 @@ Own-outcome first: read `research/strategy_scorecard.json` and `research/market_
 valuable research questions come from our own ledger (e.g. why positions sat economically
 out-of-range, which bin widths earned best). Rotate through open questions and record which
 source answered what, so source quality becomes learnable. Prefer generating one NEW question from the latest ledger anomaly per run over re-answering existing partials. A twice-partial question must produce an action or be closed with a reason; flag unimplemented ANSWERED actions older than ~7 days in the run output.
+Per-dollar venue comparisons should read `fee_generation.best_per_dollar_pool` and per-pool `fee_per_dollar_per_hour` from the packet instead of recomputing from raw TVL.
