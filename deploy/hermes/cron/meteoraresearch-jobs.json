@@ -48,7 +48,51 @@
       ],
       "state": "scheduled",
       "workdir": "/root/meteora-agent"
+    },
+    {
+      "base_url": null,
+      "context_from": null,
+      "created_at": "2026-07-04T18:00:00.000000+00:00",
+      "deliver": "local",
+      "enabled": true,
+      "enabled_toolsets": [
+        "terminal",
+        "file",
+        "web",
+        "skills",
+        "memory"
+      ],
+      "fire_claim": null,
+      "id": "a3f7c2e91b04",
+      "last_delivery_error": null,
+      "last_error": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": null,
+      "name": "meteora-market-posture",
+      "next_run_at": null,
+      "no_agent": false,
+      "origin": null,
+      "paused_at": null,
+      "paused_reason": null,
+      "prompt": "Work in /root/meteora-agent. Read prompts/market-posture.md and follow it exactly: produce/refresh research/market_posture.json from derived.market.htf facts, then run python3 scripts/posture.py grade and python3 scripts/posture.py show and include the effective view in your final summary. Do not load trading skills; do not produce trade recommendations.",
+      "provider": null,
+      "repeat": {
+        "completed": 0,
+        "times": null
+      },
+      "schedule": {
+        "display": "0 1/8 * * *",
+        "expr": "0 1/8 * * *",
+        "kind": "cron"
+      },
+      "schedule_display": "0 1/8 * * *",
+      "script": null,
+      "skill": null,
+      "skills": [],
+      "state": "scheduled",
+      "workdir": "/root/meteora-agent"
     }
   ],
-  "updated_at": "2026-07-03T18:00:37.285462+00:00"
+  "updated_at": "2026-07-04T18:00:00.000000+00:00"
 }
