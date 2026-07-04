@@ -15,7 +15,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Coverage gaps are actionable: if the ledger has no positions of a given shape (e.g. two_sided, small radius), the comparison question is unanswered, and a clean-gate entry in that shape has extra learning value.
 - One-sided entries are directional bets. Allowed, but every one-sided entry must record: directional thesis, why it beats the Jupiter-assisted two-sided alternative, and an explicit invalidation trigger (e.g. "econ-OOR > 2h -> close/rebalance review"). Positions without a recorded invalidation are ungraded bets — reflection should flag them.
 
-**Ledger lesson (2026-07-03, n=6):** six one-sided USDC entries drifted economically out of range when HYPE rose; about $1,029 of $1,140 earned zero fees for 2+ days while the decision layer was quota-starved. One-sided is not the "safe default" — it is a short-vol directional position that dies silently on trend.
+**Ledger lesson (2026-07-04):** [provisional] One-sided USDC is a short-vol directional bet that can sit econ-OOR silently on trend (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc). Advisory: record directional thesis + invalidation; compare Jupiter-assisted two-sided when quote quality allows — not a venue or side default.
 
 ## low_criteria_probe_lp
 
@@ -61,9 +61,9 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Prefer moderate width centered near active bin only after live pool data confirms bins/liquidity/fee tier.
 
 **Current learned note**
-- Bootstrap mode: do not wait for perfect volume/indicator alignment. If hard gates are clean and pool fee opportunity is nonzero, a learning position is acceptable learning data; weak indicators reduce size/range aggressiveness rather than automatically blocking entry.
-- **Fee timing (research Q1, 2437 snapshots):** UTC hours **13–15** show highest average pool fee velocity (~995–1294 USD/h); **05–07** weakest (~469–510). Advisory only: when choosing discretionary rebalance/add timing with equal gates, favor the afternoon UTC band; do not block off-peak learning entries.
-- When exposure is already open, distinguish pool fee spikes from add signals. If all/current positions are in range but CEX momentum is falling, RSI is weak or rolling over, MACD histogram is deteriorating, or a position is close to range edge, prefer hold/monitor over stacking more exposure until 5m/15m stabilization or persistent position-level fee capture confirms the edge.
+- [hypothesis] Bootstrap mode: bounded learning entries acceptable when hard gates clean and pool fee opportunity is nonzero; weak indicators adjust size/range aggressiveness rather than auto-block (n=14, as_of=2026-07-04, src=research/strategy_scorecard.json#low_criteria_probe_lp). Advisory only.
+- [hypothesis] Fee timing (research Q1, 2437 snapshots): UTC hours 13–15 show higher avg pool fee velocity than 05–07 (n=0, as_of=2026-07-04, src=research/market_trends.json). Advisory rebalance/add timing only; do not block off-peak entries.
+- [provisional] When exposure is open, pool fee spikes are not add authority if positions show inactive-at-active-bin or weakening CEX momentum/RSI/MACD (n=3, as_of=2026-07-04, src=research/strategy_scorecard.json#momentum_fee_lp). Advisory hold/monitor bias.
 
 **Outcome evidence (scorecard 2026-07-03):** n=3 closed, avg active-at-bin 0%, avg econ-OOR 4.13%, fee yield ~0.50%/day, realized PnL ~$3.33. Refuted as default momentum shape on this book: positions did not stay active enough to earn. Prefer mean_reversion_dip_lp or two_sided trials when dip/stabilization evidence exists; do not stack more one-sided USDC momentum adds.
 
@@ -92,7 +92,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Use smaller size and wider downside-tolerant range than momentum entries only when live context warrants extra caution.
 
 **Current learned note**
-- Do not reject solely because price is down. Explicitly classify whether the weakness is controlled/stabilizing or still avoid.
+- [hypothesis] Do not reject solely because price is down; classify controlled/stabilizing dip vs still-avoid weakness (n=2, as_of=2026-07-04, src=research/strategy_scorecard.json#mean_reversion_dip_lp). Advisory entry framing only.
 
 **Outcome evidence (scorecard 2026-07-03):** n=1 open (`3sjcH7YW…`), avg active-at-bin 97.87%, econ-OOR 2.13%, fee yield ~0.78%/day on ~$111 deployed — best active-time evidence in book so far; now formally OOR below range after rally. Grade management (close when pending clears) separately from entry thesis quality.
 

@@ -35,3 +35,5 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 **Finding:** Among configured pools, **ANCx141S…** leads on **TVL** (~5.69M USD) and **m5/h1 fee velocity** (~551 / ~483 USD/h) with active m5 volume (~25.5k). **6F4r** is secondary (~35–42 USD/h m5, ~337k TVL). **F2Bst** smaller. **DXfn** shows **zero** h1/m5 fee velocity in packet — not a viable fee target. Short-lived **top-fee pool switches** to 6F4r on thin m5 flow already observed in prior proposals; default remain **ANCx** for new exposure unless sustained m5 leadership + TVL/fee APR justify a graded trial.
 
 **Action:** No pool-switch recommendation; monitor_only handoff for open book.
+
+**Addendum (2026-07-04, memory cleanup):** The Q6 “default remain ANCx” line above is historical context only. Operational venue choice is downgraded to a tiered **[hypothesis]** in `MEMORY.md` (ANCx venue skew) pending graded non-ANCx trials. Latest packet per-dollar fee APR estimates (fee yield context): **ANCx ~0.27**, **6F4r ~0.60**, **F2Bst ~1.30**, **4vQa ~1.14** — alt pools can lead on $/day per deployed dollar while ANCx still leads absolute m5 fee velocity and TVL.
