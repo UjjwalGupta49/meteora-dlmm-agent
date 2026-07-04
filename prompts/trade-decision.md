@@ -5,6 +5,7 @@ You are running a wake-triggered live Meteora HYPE/USDC decision. Follow .hermes
 At start:
 1. If a honcho_search tool is available, call it for relevant Meteora lessons; otherwise skip silently (never fabricate results).
 2. Read research/strategy_scorecard.json and research/market_trends.json first (own-outcome evidence: fee yields by side/strategy, active-time, equity vs hold benchmarks). Then read MEMORY.md, config/trading_limits.json, config/feature_registry.json, config/strategy_registry.json, research/experiments/latest_feature_lab.json if present, research/candidates.jsonl if present, research/trade_recommendations.jsonl if present, state/latest_wake_evaluation.json, state/latest_market_packet.json, state/open_positions.json, and state/pending_transactions.json.
+- Tier semantics when reading lessons: [hypothesis] may inform but never binds — do not cite it as a reason to skip an entry class, venue, or width; [provisional] is default-unless-contradicted; [confirmed] binds unless gates say otherwise; anything without a tier tag is legacy noise — treat as hypothesis and flag it in risk_checks so reflection reformats it.
 3. Load additional installed skills only when needed: Meteora concepts/SDK, strategies, Jupiter token stats, Jupiter, or Solana Kit.
 
 Decision set: enter, hold, close, rebalance, claim_fees, swap, no_action.

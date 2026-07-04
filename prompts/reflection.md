@@ -10,7 +10,11 @@ Ground-truth review (do this before the sections below):
 - Read history/position_ledger.jsonl, history/equity_curve.jsonl, research/strategy_scorecard.json, research/market_trends.json, and history/prediction_grades.jsonl; count graded predictions in `predictions_graded`.
 - Grade every position closed since the last reflection: was the entry thesis right, what did it earn vs its invalidation risk, was the exit timely? Record the verdicts.
 - Compare equity vs hold-USDC and vs 50/50 benchmarks; state plainly whether the strategy set is beating doing nothing, and attribute the gap (fees earned vs price drift vs costs).
-- When a scorecard evidence note has repeated across two or more reflections, promote it: patch references/strategy-cards.md (canonical learning surface) and move the lesson into MEMORY.md "Validated lessons".
+- When a scorecard evidence note has repeated across two or more reflections, promote it one tier per the lesson lifecycle in .hermes.md: patch references/strategy-cards.md (canonical learning surface) and write it under the matching MEMORY.md section (## Lessons / ## Active hypotheses / ## Quarantine) in the required [tier] format with evidence fields. Demotion is symmetric — counter-evidence or an expired review moves it the other way.
+
+Lesson audit (mandatory every run):
+- Run `python3 scripts/lesson_lint.py --print-summary`; fix every violation by rewriting the offending lines into the required format (this is a memory-format edit, always allowed — no approval needed).
+- FALSIFICATION PASS — select the standing lesson whose id/claim hash comes next in rotation (track last-audited claim in the run output), take its `falsify:` condition, and genuinely attempt to refute it from history/position_ledger.jsonl + research/strategy_scorecard.json. Be adversarial: the goal is to kill the lesson, not defend it. Outcomes: refuted → demote tier (or retire) and record why; survived with new supporting n → may promote one tier if thresholds met; expired review → downgrade one tier.
 
 Mandatory sections:
 1. trade_assessment: entries, holds, closes, rebalances, claims, swaps, execution quality, fees, PnL, risk decisions, and repeated mistakes since the prior reflection. Assess successful and unsuccessful trades.
@@ -34,7 +38,8 @@ Discovery stewardship: check research/questions.md — if the scout has not answ
 
 MANDATORY accountability record (every run, no exceptions):
 Append exactly one row via `python3 scripts/journal.py policy_changes --json '{...}'` with:
-`{"actor":"meteorareflect","policy_action":"policy_change_applied|policy_change_proposed|no_change_with_reason","reason":"...","replay_result":{...},"previous_change_grade":"improved|neutral|worsened|no_prior_change","predictions_graded":N}`
+`{"actor":"meteorareflect","policy_action":"policy_change_applied|policy_change_proposed|no_change_with_reason","reason":"...","replay_result":{...},"previous_change_grade":"improved|neutral|worsened|no_prior_change","predictions_graded":N,"lesson_audited":"<claim excerpt>","lesson_verdict":"survived|demoted|promoted|retired","lint_violations_fixed":N}`
 - `previous_change_grade`: judge your own last recorded change against wake efficiency and ledger outcomes since it was applied.
 - `predictions_graded`: grade every entry prediction (from executor intents / decision logs) that resolved since the last reflection; record verdicts in the run output.
-A reflection that cannot complete this record has failed its mandate and must say so in its output.
+- `lesson_audited`, `lesson_verdict`, `lint_violations_fixed`: record the falsification pass outcome and lint fixes from the lesson audit above.
+A reflection that cannot complete this record — or skips the lesson audit — has failed its mandate and must say so in its output.

@@ -32,6 +32,7 @@ BAR_DEAD_CAPITAL_DOLLAR_HOURS_7D = 500
 BAR_EXPLORATION_MIN_N = 5
 BAR_WAKE_RATE_PCT_24H = 25
 BAR_DECISION_SCHEMA_COMPLETENESS_PCT = 100
+BAR_MEMORY_HYGIENE_VIOLATIONS = 0
 
 
 def iter_jsonl(path: Path):
@@ -333,6 +334,25 @@ def tier3_decisions(path: Path) -> dict:
     }
 
 
+def tier3_memory_hygiene(path: Path) -> dict:
+    if not path.exists():
+        return {
+            'memory_hygiene_violations': metric(None, BAR_MEMORY_HYGIENE_VIOLATIONS, lambda v: v == 0),
+        }
+    data = load_json(path, {})
+    violations = data.get('violations')
+    count = data.get('violation_count')
+    if isinstance(count, int):
+        value = count
+    elif isinstance(violations, list):
+        value = len(violations)
+    else:
+        value = None
+    return {
+        'memory_hygiene_violations': metric(value, BAR_MEMORY_HYGIENE_VIOLATIONS, lambda v: v == 0),
+    }
+
+
 def count_bars(tiers: dict) -> tuple[int, int]:
     met = total = 0
     for tier in tiers.values():
@@ -352,6 +372,7 @@ def build_report(
     registry_path: Path,
     triggers_path: Path,
     decisions_path: Path,
+    lesson_lint_path: Path | None = None,
     now_ms: int | None = None,
 ) -> dict:
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -365,6 +386,7 @@ def build_report(
     tier3 = {}
     tier3.update(tier3_triggers(triggers_path, now_ms))
     tier3.update(tier3_decisions(decisions_path))
+    tier3.update(tier3_memory_hygiene(lesson_lint_path or ROOT / 'state/lesson_lint.json'))
     tiers = {'tier1': tier1, 'tier2': tier2, 'tier3': tier3}
     bars_met, bars_total = count_bars(tiers)
     return {
@@ -384,6 +406,7 @@ def main() -> int:
     ap.add_argument('--registry', default='config/strategy_registry.json')
     ap.add_argument('--triggers', default='logs/watcher_triggers.jsonl')
     ap.add_argument('--decisions', default='logs/decisions.jsonl')
+    ap.add_argument('--lesson-lint', default='state/lesson_lint.json')
     ap.add_argument('--out', default='research/rubric_report.json')
     ap.add_argument('--print-summary', action='store_true')
     args = ap.parse_args()
@@ -395,6 +418,7 @@ def main() -> int:
         ROOT / args.registry,
         ROOT / args.triggers,
         ROOT / args.decisions,
+        ROOT / args.lesson_lint,
     )
     write_json(ROOT / args.out, report)
 
