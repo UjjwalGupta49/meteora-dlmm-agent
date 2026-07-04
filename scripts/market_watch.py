@@ -638,6 +638,42 @@ def track_entry_opportunity(reason, now_ms_, state):
         state.pop('entry_opportunity_since_ms', None); changed=True
     return [], state if changed else None
 
+def _fee_velocity_change_threshold_pct(policy):
+    return (policy.get('fee_velocity_growth_ratio',1.5)-1)*100
+
+def _fee_velocity_change_ok(fg, policy):
+    return abs(fg.get('fee_velocity_change_pct') or 0) >= _fee_velocity_change_threshold_pct(policy)
+
+def _fee_velocity_change_reason(fg, policy, **extra):
+    _tf=magnitude_severity(fg.get('fee_velocity_change_pct') or 0, _fee_velocity_change_threshold_pct(policy))
+    reason={'code':'fee_velocity_change','fee_velocity_change_pct':fg.get('fee_velocity_change_pct'),'severity':_tf,'magnitude_tier':_tf}
+    reason.update(extra)
+    return reason
+
+def _fee_velocity_spike_baseline(level, change_pct):
+    if level is None or change_pct <= -100: return None
+    return level/(1+change_pct/100)
+
+def _fee_velocity_sustained_ticks(policy):
+    v=policy.get('fee_velocity_sustained_ticks')
+    return 1 if v is None else int(v)
+
+def track_fee_velocity_spike(fg, policy, now_ms_, state):
+    state=dict(state) if isinstance(state,dict) else {}; changed=False
+    ratio=policy.get('fee_velocity_growth_ratio',1.5); level=fg.get('fee_velocity_usd_per_hour'); change_pct=fg.get('fee_velocity_change_pct') or 0
+    since=_int_or_none(state.get('fee_velocity_spike_since_ms')); baseline=state.get('fee_velocity_spike_baseline')
+    if since is not None:
+        threshold=(ratio*baseline) if baseline is not None else None
+        if level is not None and threshold is not None and level >= threshold:
+            return [_fee_velocity_change_reason(fg, policy, spike_baseline=baseline, sustained=True)], None
+        state.pop('fee_velocity_spike_since_ms', None); state.pop('fee_velocity_spike_baseline', None); changed=True
+        return [], state if changed else None
+    if _fee_velocity_change_ok(fg, policy):
+        bl=_fee_velocity_spike_baseline(level, change_pct)
+        if bl is not None:
+            state['fee_velocity_spike_since_ms']=now_ms_; state['fee_velocity_spike_baseline']=bl; changed=True
+    return [], state if changed else None
+
 def persist_wake_condition_state(state):
     if state is not None: write_json(Path('state/wake_condition_state.json'), state)
 
@@ -699,9 +735,8 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
         _tv=magnitude_severity(m.get('volume_growth_ratio') or 0, policy.get('volume_growth_ratio',1.8))
         reasons.append({'code':'volume_growth','ratio':m.get('volume_growth_ratio'),'volume_usd_5m':m.get('volume_usd_5m'),'severity':_tv,'magnitude_tier':_tv})
     fg=d.get('fee_generation') or {}
-    if 'fee_velocity_change' in enabled and abs(fg.get('fee_velocity_change_pct') or 0) >= (policy.get('fee_velocity_growth_ratio',1.5)-1)*100:
-        _tf=magnitude_severity(fg.get('fee_velocity_change_pct') or 0, (policy.get('fee_velocity_growth_ratio',1.5)-1)*100)
-        reasons.append({'code':'fee_velocity_change','fee_velocity_change_pct':fg.get('fee_velocity_change_pct'),'severity':_tf,'magnitude_tier':_tf})
+    if 'fee_velocity_change' in enabled and _fee_velocity_change_ok(fg, policy) and _fee_velocity_sustained_ticks(policy) <= 1:
+        reasons.append(_fee_velocity_change_reason(fg, policy))
     range_risk_enabled='position_range_risk' in enabled or 'position_liquidity_inactive' in enabled
     for pos in d.get('positions') or []:
         if pos.get('out_of_range') and range_risk_enabled: reasons.append({'code':'out_of_range','pool':pos.get('pool'),'position':pos.get('position'),'activeBinId':pos.get('activeBinId'),'lowerBinId':pos.get('lowerBinId'),'upperBinId':pos.get('upperBinId'),'severity':'high','cooldown_exempt':bool(pos.get('newly_out_of_range'))})
@@ -760,12 +795,25 @@ def persist_cooldown_state(state):
 
 def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
     now=now_ms(); registry_state=None; wake_condition_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
-    if 'entry_opportunity' in set(policy.get('enabled_conditions') or []):
-        entry_reason=entry_opportunity_reason(packet, policy, limits, now) if scheduled_review_guard(packet, limits, external_state=external_state) else None
-        tick_ms=now if external_state else int(packet.get('ts_ms') or now)
+    enabled=set(policy.get('enabled_conditions') or []); tick_ms=now if external_state else int(packet.get('ts_ms') or now)
+    needs_wake_state='entry_opportunity' in enabled or ('fee_velocity_change' in enabled and _fee_velocity_sustained_ticks(policy)>1)
+    if needs_wake_state:
         state=load_json(Path('state/wake_condition_state.json'), {}) if external_state else policy.get('_transient_wake_condition_state', {})
-        entry_reasons, wake_condition_state=track_entry_opportunity(entry_reason, tick_ms, state)
-        reasons.extend(entry_reasons)
+        if 'fee_velocity_change' in enabled and _fee_velocity_sustained_ticks(policy)>1:
+            fg=(packet.get('derived') or {}).get('fee_generation') or {}
+            fv_reasons, st=track_fee_velocity_spike(fg, policy, tick_ms, state)
+            reasons.extend(fv_reasons)
+            if st is not None: state=st; wake_condition_state=st
+            elif fv_reasons:
+                state.pop('fee_velocity_spike_since_ms', None); state.pop('fee_velocity_spike_baseline', None)
+                wake_condition_state=state
+        if 'entry_opportunity' in enabled:
+            entry_reason=entry_opportunity_reason(packet, policy, limits, now) if scheduled_review_guard(packet, limits, external_state=external_state) else None
+            entry_reasons, st=track_entry_opportunity(entry_reason, tick_ms, state)
+            reasons.extend(entry_reasons)
+            if st is not None: wake_condition_state=st
+            elif entry_reasons:
+                state.pop('entry_opportunity_since_ms', None); wake_condition_state=state
         if not external_state and wake_condition_state is not None: policy['_transient_wake_condition_state']=wake_condition_state
     if external_state and 'invalidation_breach' in set(policy.get('enabled_conditions') or []):
         breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now, limits)
