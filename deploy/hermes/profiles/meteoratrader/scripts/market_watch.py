@@ -33,6 +33,7 @@ AUTH_JSON = Path('/root/.hermes/auth.json')
 DELAY_SECONDS = 20
 DECISION_DOWN_ALERT_AFTER_MS = 3 * 3600 * 1000
 STUCK_PENDING_ALERT_AFTER_MS = 6 * 3600 * 1000
+SCHEMA_LEAK_STATE = ROOT / 'state' / 'schema_leak_check.json'
 
 
 def append_trigger_log(row: dict) -> None:
@@ -248,6 +249,46 @@ def health_alerts() -> None:
                        f"{len(fresh)} item(s) auto-resolved for later human review; latest: {latest.get('kind')} "
                        f"({latest.get('action')} on {str(latest.get('position'))[:8]}…). Trading continues.",
                        'attention_queue', 6 * 3600)
+    except Exception:
+        pass
+    # Decision schema enforcement leaks when rows are appended to decisions.jsonl
+    # without journal.py (append-open file bypasses the validator).
+    try:
+        try:
+            leak_state = json.loads(SCHEMA_LEAK_STATE.read_text())
+        except Exception:
+            leak_state = {}
+        last_line = int(leak_state.get('last_line') or 0)
+        decisions_path = ROOT / 'logs' / 'decisions.jsonl'
+        new_lines: list[str] = []
+        line_count = last_line
+        if decisions_path.exists():
+            with decisions_path.open() as f:
+                for i, line in enumerate(f):
+                    if i >= last_line:
+                        new_lines.append(line)
+                    line_count = i + 1
+        for line in new_lines:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if row.get('schema_version') != 2:
+                action = row.get('action') or 'unknown'
+                ts = row.get('ts_ms') or '?'
+                notify(
+                    'decision_schema_leak',
+                    f'Decision row appended without schema_version 2: action={action} ts={ts}. '
+                    'Use journal.py decisions --json, not direct JSONL writes.',
+                    'schema_leak',
+                    6 * 3600,
+                )
+                break
+        if line_count != last_line:
+            SCHEMA_LEAK_STATE.parent.mkdir(parents=True, exist_ok=True)
+            SCHEMA_LEAK_STATE.write_text(json.dumps({'last_line': line_count}, sort_keys=True))
     except Exception:
         pass
 

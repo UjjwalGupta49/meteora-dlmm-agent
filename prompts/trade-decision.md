@@ -67,7 +67,7 @@ Metric sources: HYPE RSI/MACD comes from Binance USD-M futures HYPEUSDT klines. 
 
 
 Token discipline (two-phase decision):
-- Phase 1: from the gate wake context, MEMORY.md current stance, and research/strategy_scorecard.json alone, decide whether this wake plausibly needs an action (enter/close/rebalance/claim/swap) or is clearly hold/no_action.
+- Phase 1: from the gate wake context, MEMORY.md current stance, and research/strategy_scorecard.json alone, decide whether this wake plausibly needs an action (enter/close/rebalance/claim/swap) or is clearly hold/no_action. Even a phase-1 hold/no_action record MUST be appended via `python3 scripts/journal.py decisions --json '{...}'` — never by writing to logs/decisions.jsonl directly; direct appends trigger a schema-leak alert to the operator.
 - If clearly hold/no_action: return the compact decision now. Do not load meteora-lp/SDK/strategy skills or large history files for a hold.
 - Phase 2 (action plausible): load the full file set and only the skills the intended action needs.
 
