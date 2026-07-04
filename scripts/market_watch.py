@@ -182,6 +182,16 @@ def collect_pool_market():
         raise RuntimeError('no_configured_hype_usdc_pool_market_data')
     return out
 
+def route_share_from_probes(probes, allowed_pools):
+    allowed=set(allowed_pools or []); counts={}; n_ok=0
+    for probe in probes or []:
+        route=(probe or {}).get('routePlan') if isinstance(probe, dict) else None
+        if not isinstance(route, list) or not route: continue
+        n_ok += 1
+        for pool in {(((leg.get('swapInfo') if isinstance(leg, dict) else {}) or {}).get('ammKey')) for leg in route} & allowed:
+            counts[pool]=counts.get(pool,0)+1
+    return ({pool:count/n_ok for pool,count in counts.items()}, n_ok) if n_ok else ({}, 0)
+
 def collect_jupiter():
     errors=[]
     amount=str(10**BASE_DECIMALS)
@@ -189,7 +199,15 @@ def collect_jupiter():
         try:
             q=urllib.parse.urlencode({'inputMint':BASE,'outputMint':QUOTE,'amount':amount,'slippageBps':'50'})
             quote=http_json(base+'?'+q); out=float(quote.get('outAmount',0))/1_000_000
-            return {'quote_base_usdc':out,'quote_hype_usdc':out,'route_count':len(quote.get('routePlan') or []),'price_impact_pct':quote.get('priceImpactPct'),'contextSlot':quote.get('contextSlot'), 'endpoint': base, 'input_mint': BASE, 'output_mint': QUOTE}
+            probes=[]
+            for input_mint, output_mint, raw in [(QUOTE,BASE,250*10**6),(QUOTE,BASE,2500*10**6),(BASE,QUOTE,1*10**BASE_DECIMALS),(BASE,QUOTE,35*10**BASE_DECIMALS)]:
+                try:
+                    pq=urllib.parse.urlencode({'inputMint':input_mint,'outputMint':output_mint,'amount':str(raw),'slippageBps':'50','dexes':'Meteora DLMM','onlyDirectRoutes':'true'})
+                    probes.append(http_json(base+'?'+pq))
+                except Exception: pass
+            route_share, route_probe_count=route_share_from_probes(probes, load_json(Path('config/pools.json'), {'pools': DEFAULT_POOLS}).get('pools', DEFAULT_POOLS))
+            top_route_pool=max(({'pool':pool,'share':share} for pool,share in route_share.items()), key=lambda row:row['share'], default=None)
+            return {'quote_base_usdc':out,'quote_hype_usdc':out,'route_count':len(quote.get('routePlan') or []),'price_impact_pct':quote.get('priceImpactPct'),'contextSlot':quote.get('contextSlot'), 'endpoint': base, 'input_mint': BASE, 'output_mint': QUOTE, 'route_share':route_share, 'route_probe_count':route_probe_count, 'top_route_pool':top_route_pool}
         except Exception as e: errors.append(type(e).__name__+': '+safe_error(e)[:80])
     try:
         price=http_json('https://lite-api.jup.ag/price/v3?ids='+BASE); rec=price.get(BASE) or {}
@@ -360,6 +378,7 @@ def add_histories(packet, prev_packet):
         'fee_velocity_usd_per_hour':pool_fee_velocity,
         'top_fee_pool':({'pool':top_pool.get('pool'),'fee_velocity_usd_per_hour':top_pool.get('fee_velocity_usd_per_hour'),'fee_per_dollar_per_hour':top_pool.get('fee_per_dollar_per_hour'),'fee_apr_estimate':top_pool.get('fee_apr_estimate'),'volume_usd_m5':(top_pool.get('pool_market') or {}).get('volume_usd_m5'),'volume_usd_h1':(top_pool.get('pool_market') or {}).get('volume_usd_h1'),'dynamicFee':top_pool.get('dynamicFee')} if top_pool else None),
         'best_per_dollar_pool':({'pool':best_pool.get('pool'),'fee_per_dollar_per_hour':best_pool.get('fee_per_dollar_per_hour'),'fee_velocity_usd_per_hour':best_pool.get('fee_velocity_usd_per_hour'),'tvl_usd':best_pool.get('tvl_usd')} if best_pool else None),
+        'jupiter_top_route_pool':({**(d.get('jupiter') or {}).get('top_route_pool'), 'route_probe_count':(d.get('jupiter') or {}).get('route_probe_count')} if (d.get('jupiter') or {}).get('top_route_pool') else None),
         'source':'pool_volume_x_dlmm_fee_rate'
     }
     d['fee_generation']['fee_velocity_change_pct']=pct_change(d['fee_generation']['fee_velocity_usd_per_hour'], ((prevd.get('fee_generation') or {}).get('fee_velocity_usd_per_hour')))

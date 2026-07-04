@@ -154,6 +154,27 @@ class VerifierRegressionTests(unittest.TestCase):
         mw.add_histories(packet, {'ts_ms':1000,'derived':{}})
         self.assertIsNone(packet['derived']['fee_generation']['best_per_dollar_pool'])
 
+    def test_route_share_from_probes_counts_whitelisted_pools_once_per_probe(self):
+        probes=[
+            {'routePlan':[{'swapInfo':{'ammKey':'A'}},{'swapInfo':{'ammKey':'X'}},{'swapInfo':{'ammKey':'B'}}]},
+            {'routePlan':[{'swapInfo':{'ammKey':'A'}},{'swapInfo':{'ammKey':'A'}}]},
+            {'routePlan':[{'swapInfo':{'ammKey':'X'}}]},
+        ]
+        share, n_ok=mw.route_share_from_probes(probes, ['A','B'])
+        self.assertEqual(n_ok, 3)
+        self.assertEqual(share, {'A':2/3,'B':1/3})
+
+    def test_route_share_from_probes_empty_or_failed_is_zero(self):
+        self.assertEqual(mw.route_share_from_probes([None, {}, {'routePlan':[]}], ['A']), ({}, 0))
+
+    def test_add_histories_surfaces_jupiter_top_route_pool(self):
+        packet={'ts_ms':2000,'derived':{'positions':[],'pools':[],'jupiter':{'top_route_pool':{'pool':'A','share':0.75},'route_probe_count':4}}}
+        mw.add_histories(packet, {'ts_ms':1000,'derived':{}})
+        self.assertEqual(packet['derived']['fee_generation']['jupiter_top_route_pool'], {'pool':'A','share':0.75,'route_probe_count':4})
+        packet={'ts_ms':2000,'derived':{'positions':[],'pools':[]}}
+        mw.add_histories(packet, {'ts_ms':1000,'derived':{}})
+        self.assertIsNone(packet['derived']['fee_generation']['jupiter_top_route_pool'])
+
     def test_all_enabled_conditions_implemented(self):
         policy=json.loads(Path('config/wake_conditions.json').read_text())
         self.assertFalse(set(policy['enabled_conditions'])-mw.IMPLEMENTED_CONDITIONS)
