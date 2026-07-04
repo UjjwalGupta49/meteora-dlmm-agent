@@ -6,11 +6,19 @@ then records findings inline and flips the status. Answered questions become str
 predicate candidates, or strategy-card edits — an answer that changes nothing should say why.
 Add new questions whenever trends/scorecard/ledger surface something unexplained.
 
+## Lifecycle rules
+
+- A question that has gone **partial** twice must, on its next pick, either produce a concrete action (predicate, proposal, or card edit) or be closed with "no action because…".
+- An ANSWERED item whose Action was proposed but not implemented within ~7 days must be flagged in the scout's output for the reflection's discovery-stewardship check.
+- Each run should prefer ONE new question from the latest ledger/scorecard anomaly over re-answering an existing partial.
+
 ## OPEN
 
-- Q2: Does Bid-Ask shape out-earn Spot per dollar on ANCx in chop? (needs bid_ask_volatility_lp trial positions) — **partial:** see ANSWERED Q2; still needs graded BidAsk positions.
-- Q4: What bin radius maximized fee yield per dollar-day historically? (join ledger bin_width vs fee_yield_pct_per_day as samples accumulate) — **partial:** see ANSWERED Q4; width diversity still too low for ranking.
-- Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? (predicate-testable in the feature lab) — **partial:** see ANSWERED Q5; lab must score `cand_pool_fee_hi_cex_vol_low`.
+- Q2: Does Bid-Ask shape out-earn Spot per dollar on ANCx in chop? — needs ≥1 graded bid_ask_volatility_lp position — entry lens already defined in the card.
+- Q4: What bin radius maximized fee yield per dollar-day historically? — needs ≥3 distinct graded widths in the ledger — join bin_width × fee_yield then rank.
+- Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? — lab must score `cand_pool_fee_hi_cex_vol_low` forward-lift and report.
+- Q7: Does `one_sided_hype_ask_lp` beat holding HYPE through an up-regime? (grade first trial positions on `pnl_vs_hold_at_entry_usd`, not fees.)
+- Q8: What per-dollar fee edge do the smaller configured pools sustain vs ANCx over a week of snapshots, and does depth (slippage on $250) erase it?
 
 ## ANSWERED
 
@@ -31,7 +39,7 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 ### Q6 (2026-07-03, meteoraresearch)
 **Source:** `state/latest_market_packet.json` pool table (DexScreener + on-chain fee estimates).
 
-**Finding:** Among configured pools, **ANCx141S…** leads on **TVL** (~5.69M USD) and **m5/h1 fee velocity** (~551 / ~483 USD/h) with active m5 volume (~25.5k). **6F4r** is secondary (~35–42 USD/h m5, ~337k TVL). **F2Bst** smaller. **DXfn** shows **zero** h1/m5 fee velocity in packet — not a viable fee target. Short-lived **top-fee pool switches** to 6F4r on thin m5 flow already observed in prior proposals; default remain **ANCx** for new exposure unless sustained m5 leadership + TVL/fee APR justify a graded trial.
+**Finding:** Among configured pools, **ANCx141S…** leads on **TVL** (~5.69M USD) and **m5/h1 fee velocity** (~551 / ~483 USD/h) with active m5 volume (~25.5k). **6F4r** is secondary (~35–42 USD/h m5, ~337k TVL). **F2Bst** smaller. **DXfn** shows **zero** h1/m5 fee velocity in packet — not a viable fee target. Venue choice must cite fee-per-dollar-of-TVL across configured pools — absolute fee velocity and TVL leadership are NOT venue authority. Per-dollar fee APR (2026-07-04 packet): F2Bst ~1.30, 4vQa ~1.14, 6F4r ~0.60, ANCx ~0.27 — alt pools can lead per deployed dollar while ANCx leads absolute velocity.
 
 **Action:** No pool-switch recommendation; monitor_only handoff for open book.
 
@@ -47,7 +55,7 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 
 **Finding:** **lastFundingRate** = +0.00005 (0.005%/8h) stable across recent intervals; **openInterest** ≈ **5.24M** HYPE contracts — mildly long-crowded, not extreme. Ledger positions with **econ_oor_time_pct=100%** (momentum-tagged one-sided USDC, n=3) align with **local price drift** through fixed **bin_width=61** ranges, not with funding spikes (funding flat). **Cannot correlate funding/OI deltas to econ-OOR without funding/OI fields in market snapshots.**
 
-**Action:** Proposal to log `funding_rate` and `open_interest` into watcher packet for predicate/replay; no strategy gate from funding yet.
+**Action:** Proposal to log `funding_rate` and `open_interest` into watcher packet for predicate/replay; no strategy gate from funding yet. (proposed twice, unimplemented — escalate per lifecycle rules)
 
 ### Q4 (2026-07-04, meteoraresearch, partial)
 **Source:** `history/position_ledger.jsonl` (closed rows with `fee_yield_pct_per_day`).
@@ -56,4 +64,4 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 
 **Action:** Require `bin_radius` + `strategy_id` on every decision log; reflection joins width to scorecard when n≥3 distinct widths exist.
 
-**Addendum (2026-07-04, memory cleanup):** The Q6 “default remain ANCx” line above is historical context only. Operational venue choice is downgraded to a tiered **[hypothesis]** in `MEMORY.md` (ANCx venue skew) pending graded non-ANCx trials. Latest packet per-dollar fee APR estimates (fee yield context): **ANCx ~0.27**, **6F4r ~0.60**, **F2Bst ~1.30**, **4vQa ~1.14** — alt pools can lead on $/day per deployed dollar while ANCx still leads absolute m5 fee velocity and TVL.
+**Addendum (2026-07-04, memory cleanup):** The prior Q6 conclusion favoring ANCx for new exposure is historical context only. Operational venue choice is downgraded to a tiered **[hypothesis]** in `MEMORY.md` (ANCx venue skew) pending graded non-ANCx trials.
