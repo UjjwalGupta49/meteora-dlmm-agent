@@ -148,6 +148,14 @@ def validate_limits(policy):
         value = policy["max_pool_share_pct"]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
             raise RuntimeError("malformed_trading_limits:invalid_max_pool_share_pct")
+    if "max_position_pct_of_equity" in policy:
+        value = policy["max_position_pct_of_equity"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise RuntimeError("malformed_trading_limits:invalid_max_position_pct_of_equity")
+    if "pool_concentration_min_book_usd" in policy:
+        value = policy["pool_concentration_min_book_usd"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise RuntimeError("malformed_trading_limits:invalid_pool_concentration_min_book_usd")
     if "duplicate_width_tolerance_pct" in policy:
         value = policy["duplicate_width_tolerance_pct"]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
@@ -536,12 +544,36 @@ def check_pool_concentration(policy, open_positions, pool, exposure_usd):
     if cap >= 100:
         return
     book = sum(float(row.get("value_usd") or 0) for row in open_positions)
+    if book + exposure_usd < float(policy.get("pool_concentration_min_book_usd", 0)):
+        return
     if book <= 0:
         return
     pool_value = sum(float(row.get("value_usd") or 0) for row in open_positions if row.get("pool") == pool)
     share_after = 100 * (pool_value + exposure_usd) / (book + exposure_usd)
     if share_after > cap:
         raise RuntimeError("pool_concentration_cap_exceeded")
+
+
+def check_position_equity_share(policy, packet_derived, exposure_usd):
+    if "max_position_pct_of_equity" not in policy:
+        return
+    try:
+        wallet = packet_derived.get("wallet") or {}
+        usdc = wallet.get("usdc_balance")
+        base_bal = wallet.get("base_balance", wallet.get("hype_balance"))
+        price = packet_derived.get("base_price_usd") or packet_derived.get("hype_price_usd") or packet_derived.get("sol_price_usd")
+        positions = packet_derived.get("positions")
+        if usdc is None or base_bal is None or price is None or not isinstance(positions, list):
+            raise ValueError("missing_equity_input")
+        price = float(price)
+        if price <= 0:
+            raise ValueError("missing_equity_input")
+        equity = float(usdc) + float(base_bal) * price + sum(float(row.get("value_usd") or 0) for row in positions)
+    except Exception as exc:
+        raise RuntimeError("equity_unavailable_for_cap") from exc
+    cap = float(policy["max_position_pct_of_equity"])
+    if exposure_usd > cap / 100 * equity:
+        raise RuntimeError("position_equity_share_exceeded")
 
 
 def check_duplicate_shape(policy, open_positions, pool, side, width_bins):
@@ -899,7 +931,10 @@ def prepare_rebalance_resume(intent_id, submit):
     if any(row.get("position") == record.get("position") for row in positions()):
         raise RuntimeError("old_position_still_present_after_rebalance_remove")
     exposure = exposure_for_enter(add["pool"], add["totalXAmount"], add["totalYAmount"])
-    check_common("rebalance_add", exposure, pool=add["pool"], exposure_increase=True, skip_intent_id=intent_id)
+    policy = check_common("rebalance_add", exposure, pool=add["pool"], exposure_increase=True, skip_intent_id=intent_id)
+    open_positions = positions()
+    check_pool_concentration(policy, open_positions, add["pool"], exposure)
+    check_position_equity_share(policy, (packet().get("derived") or {}), exposure)
     selected_pool = pool_by_addr(add["pool"])
     wallet_balance_check(add["totalXAmount"], selected_pool["tokenX"]["mint"])
     wallet_balance_check(add["totalYAmount"], selected_pool["tokenY"]["mint"])
@@ -1021,6 +1056,7 @@ def main():
             else:
                 width = 2 * args.bin_radius + 1
             check_pool_concentration(policy, open_positions, args.pool, exposure)
+            check_position_equity_share(policy, (packet().get("derived") or {}), exposure)
             check_duplicate_shape(policy, open_positions, args.pool, side, width)
             pool = pool_by_addr(args.pool)
             wallet_balance_check(total_x, pool["tokenX"]["mint"])

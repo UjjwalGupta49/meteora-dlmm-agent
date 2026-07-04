@@ -7,6 +7,16 @@ import scripts.execution as ex
 POLICY = {"max_pool_share_pct": 60, "duplicate_width_tolerance_pct": 20}
 
 
+def derived_equity(usdc=800, base=2, price=100, positions=None):
+    if positions is None:
+        positions = [{"value_usd": 200}]
+    return {
+        "base_price_usd": price,
+        "wallet": {"usdc_balance": usdc, "base_balance": base},
+        "positions": positions,
+    }
+
+
 def pos(pool, value_usd, total_x="0", total_y="100", lower=None, upper=None):
     row = {"pool": pool, "value_usd": value_usd, "totalXAmount": total_x, "totalYAmount": total_y}
     if lower is not None:
@@ -32,6 +42,31 @@ class PoolConcentrationTests(unittest.TestCase):
     def test_disabled_when_cap_at_least_100(self):
         book = [pos("P", 750)]
         ex.check_pool_concentration({"max_pool_share_pct": 100}, book, "P", 250)
+
+    def test_allows_same_pool_when_book_below_minimum(self):
+        book = [pos("P", 200)]
+        ex.check_pool_concentration({"max_pool_share_pct": 60, "pool_concentration_min_book_usd": 500}, book, "P", 200)
+
+    def test_blocks_same_pool_when_book_meets_minimum(self):
+        book = [pos("P", 300), pos("Q", 200)]
+        with self.assertRaisesRegex(RuntimeError, "pool_concentration_cap_exceeded"):
+            ex.check_pool_concentration({"max_pool_share_pct": 60, "pool_concentration_min_book_usd": 500}, book, "P", 200)
+
+
+class PositionEquityShareTests(unittest.TestCase):
+    def test_blocks_position_over_equity_share_cap(self):
+        with self.assertRaisesRegex(RuntimeError, "position_equity_share_exceeded"):
+            ex.check_position_equity_share({"max_position_pct_of_equity": 40}, derived_equity(), 481)
+
+    def test_allows_position_under_equity_share_cap(self):
+        ex.check_position_equity_share({"max_position_pct_of_equity": 40}, derived_equity(), 479)
+
+    def test_skips_when_cap_absent(self):
+        ex.check_position_equity_share({}, {}, 10_000)
+
+    def test_rejects_uncomputable_equity_when_cap_present(self):
+        with self.assertRaisesRegex(RuntimeError, "equity_unavailable_for_cap"):
+            ex.check_position_equity_share({"max_position_pct_of_equity": 40}, {"wallet": {"usdc_balance": 1}}, 1)
 
 
 class DuplicateShapeTests(unittest.TestCase):
