@@ -11,8 +11,8 @@ Ground-truth review (do this before the sections below):
 - Grade every position closed since the last reflection: was the entry thesis right, what did it earn vs its invalidation risk, was the exit timely? Record the verdicts.
 - PRIMARY portfolio grade: `pnl_vs_hold_hype` from history/equity_curve.jsonl and the rubric bar `alpha_vs_hold_hype_bps_per_day` — this is the real success metric, not fees-only or position-relative PnL.
 - PRIMARY per-strategy grade: `pnl_vs_hold_at_entry_usd` from research/strategy_scorecard.json and history/position_ledger.jsonl (position value + fees vs holding the entry token mix — the IL-honest grade). Fees-only or position-relative grading ("realized_pnl positive") is NOT success if the position lost to holding its entry mix; call out impermanent loss explicitly.
-- Compare equity vs hold-USDC and vs 50/50 benchmarks; state plainly whether the strategy set is beating doing nothing, and attribute the gap (fees earned vs price drift vs costs).
-- When a scorecard evidence note has repeated across two or more reflections, promote it one tier per the lesson lifecycle in .hermes.md: patch references/strategy-cards.md (canonical learning surface) and write it under the matching MEMORY.md section (## Lessons / ## Active hypotheses / ## Quarantine) in the required [tier] format with evidence fields. Demotion is symmetric — counter-evidence or an expired review moves it the other way.
+- Compare equity vs hold-USDC and vs 50/50 benchmarks; these are context benchmarks; the primary grade is the vs-hold lines above. Attribute the gap (fees earned vs price drift vs costs).
+- Lesson tier promotion happens ONLY through the falsification pass below, driven by new graded-position n per the lifecycle in .hermes.md — repeated observation of the same open book is not new evidence. Patch references/strategy-cards.md (canonical learning surface) and write it under the matching MEMORY.md section (## Lessons / ## Active hypotheses / ## Quarantine) in the required [tier] format with evidence fields. Demotion is symmetric — counter-evidence or an expired review moves it the other way.
 
 Lesson audit (mandatory every run):
 - Run `python3 scripts/lesson_lint.py --print-summary`; fix every violation by rewriting the offending lines into the required format (this is a memory-format edit, always allowed — no approval needed).
@@ -42,7 +42,7 @@ Discovery stewardship: check research/questions.md — if the scout has not answ
 MANDATORY accountability record (every run, no exceptions):
 Append exactly one row via `python3 scripts/journal.py policy_changes --json '{...}'` with:
 `{"actor":"meteorareflect","policy_action":"policy_change_applied|policy_change_proposed|no_change_with_reason","reason":"...","replay_result":{...},"previous_change_grade":"improved|neutral|worsened|no_prior_change","predictions_graded":N,"lesson_audited":"<claim excerpt>","lesson_verdict":"survived|demoted|promoted|retired","lint_violations_fixed":N}`
-- `previous_change_grade`: judge your own last recorded change against wake efficiency and ledger outcomes since it was applied.
+- `previous_change_grade`: judge your own last recorded change against wake efficiency and ledger outcomes since it was applied. `improved`/`worsened` require citing a numeric delta observed since the change (wake-rate %, missed-management count, or portfolio bps vs hold); with no numeric evidence the grade must be `neutral`.
 - `predictions_graded`: grade every entry prediction (from executor intents / decision logs) that resolved since the last reflection; record verdicts in the run output.
 - `lesson_audited`, `lesson_verdict`, `lint_violations_fixed`: record the falsification pass outcome and lint fixes from the lesson audit above.
 A reflection that cannot complete this record — or skips the lesson audit — has failed its mandate and must say so in its output.

@@ -49,7 +49,7 @@ class LessonLintTests(unittest.TestCase):
 
     def test_each_lesson_violation_code_triggers(self):
         cases = {
-            "missing_tier": "- claim without tier (n=1, as_of=2026-07-04, src=ledger) | falsify: x | review: 2026-07-05",
+            "missing_tier": "- proven claim without tier (n=1, as_of=2026-07-04, src=ledger) | falsify: x | review: 2026-07-05",
             "missing_evidence": "- [hypothesis] claim without evidence | falsify: x | review: 2026-07-05",
             "missing_falsify": "- [hypothesis] claim (n=1, as_of=2026-07-04, src=ledger) | review: 2026-07-05",
             "missing_review": "- [hypothesis] claim (n=1, as_of=2026-07-04, src=ledger) | falsify: x",
@@ -65,20 +65,30 @@ class LessonLintTests(unittest.TestCase):
             "# Memory",
             "",
             "## Repeated failure patterns",
-            "- Watcher must not load signer material. No default width.",
+            "- Watcher must not load signer material.",
             "",
         ])
         self.assertEqual(self.codes_for(text), [])
 
-    def test_absolute_in_current_stance_is_caught(self):
+    def test_untiered_conviction_language_is_caught_outside_lesson_sections(self):
         text = "\n".join([
             "# Memory",
             "",
             "## Current stance",
-            "- HYPE indicators from Binance; never HYPER.",
+            "- Book fully deployed on proven two_sided_spot_lp",
             "",
         ])
-        self.assertEqual(self.codes_for(text), ["absolute_without_tier"])
+        self.assertEqual(self.codes_for(text), ["untier_conviction_language"])
+
+    def test_tiered_conviction_language_passes_outside_lesson_sections(self):
+        text = "\n".join([
+            "# Memory",
+            "",
+            "## Current stance",
+            "- [provisional] Book fully deployed on proven two_sided_spot_lp",
+            "",
+        ])
+        self.assertEqual(self.codes_for(text), [])
 
     def test_summary_counts(self):
         text = "\n".join([
@@ -97,7 +107,7 @@ class LessonLintTests(unittest.TestCase):
             "ok": False,
             "ok_count": 1,
             "violation_count": 2,
-            "by_code": {"absolute_without_tier": 1, "missing_evidence": 1},
+            "by_code": {"missing_evidence": 1, "untier_conviction_language": 1},
         })
 
     def test_main_writes_report_and_compact_summary(self):
