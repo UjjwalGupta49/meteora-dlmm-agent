@@ -19,6 +19,7 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 - Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? — lab must score `cand_pool_fee_hi_cex_vol_low` forward-lift and report.
 - Q7: Does `one_sided_hype_ask_lp` beat holding HYPE through an up-regime? (grade first trial positions on `pnl_vs_hold_at_entry_usd`, not fees.)
 - Q8: What per-dollar fee edge do the smaller configured pools sustain vs ANCx over a week of snapshots, and does depth (slippage on $250) erase it?
+- Q9: Does Jupiter route share predict our realized position fee velocity better than per-dollar fee APR? (join `derived.jupiter.route_share` history against ledger position_fee_velocity per venue once non-ANCx positions grade; predicate-testable.)
 
 ## ANSWERED
 

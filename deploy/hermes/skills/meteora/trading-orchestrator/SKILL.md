@@ -17,7 +17,7 @@ Use this skill only for `/root/meteora-agent` LLM jobs: `meteora-trade-decision`
    - `meteora-typescript-sdk-actions`: Meteora SDK methods for pool reads, add/remove liquidity, claims, positions, and transaction building.
    - `meteora-strategies`: community memecoin-launch digest — consult only for DLMM shape mechanics (Spot/Curve/Bid-Ask trade-offs, OOR decision trees); its token-safety gates, pool-selection doctrine ('highest TVL'), and play-type tables do NOT apply to the configured single-pair universe.
    - `binance-spot-api`: CEX market context from the market configured in `config/trading_limits.json` `market_data` (currently Binance USD-M futures HYPEUSDT); candles, volume, order/stream read-only guidance.
-   - `jupiter-swap`: quote/order/execute/retry semantics for necessary swaps.
+   - `jupiter-swap`: quote/order/execute/retry semantics for necessary swaps. Jupiter is also the flow oracle — its router's pool choice at realistic sizes indicates where organic volume lands; route-share arrives in the packet (`derived.jupiter.route_share`), no extra calls needed at decision time.
    - `solana-kit`: RPC, transaction, signing, simulation, send/confirm, and confirmation patterns.
 
 Do not preload all six skills on every wake. Let the packet and wake reasons decide.

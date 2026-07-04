@@ -185,6 +185,18 @@
    ],
    "title": "GeckoTerminal HYPE/USDC pool analytics API",
    "url": "https://api.geckoterminal.com/api/v2/networks/solana/tokens/98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g/pools"
+  },
+  {
+   "id": "jupiter_route_probe",
+   "tags": [
+    "external",
+    "jupiter",
+    "routing",
+    "meteora",
+    "fees"
+   ],
+   "title": "Jupiter quote API as Meteora flow oracle (dexes=Meteora DLMM, onlyDirectRoutes=true)",
+   "url": "https://lite-api.jup.ag/swap/v1/quote"
   }
  ]
 }
