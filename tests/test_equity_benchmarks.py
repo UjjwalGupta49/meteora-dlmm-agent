@@ -45,6 +45,20 @@ class PassiveLpBenchmarkTests(unittest.TestCase):
         row = em.with_benchmarks(mark, updated)
         self.assertAlmostEqual(row['bench_passive_lp'], em.passive_lp_value(400.0, 1.1) + 0.4, places=4)
 
+    def test_hold_hype_benchmark_tracks_all_in_token(self):
+        baseline = {
+            'inception_ts_ms': 0,
+            'total_usd': 400.0,
+            'hype_price_usd': 50.0,
+            'passive_lp_fees_usd': 0.0,
+            'passive_lp_last_ts_ms': 0,
+        }
+        mark = em.compute_mark(packet(0, 60.0))
+        row = em.with_benchmarks(mark, baseline)
+        expected = 400.0 * 1.2
+        self.assertAlmostEqual(row['bench_hold_hype'], expected)
+        self.assertAlmostEqual(row['pnl_vs_hold_hype'], row['total_usd'] - expected)
+
     def test_fee_accrual_clamps_long_gap(self):
         baseline = {
             'inception_ts_ms': 0,
@@ -126,6 +140,8 @@ class PassiveLpBenchmarkTests(unittest.TestCase):
             self.assertNotAlmostEqual(rebuilt['passive_lp_fees_usd'], share * 500.0 * 3.0)
             rows = [json.loads(line) for line in out_path.read_text().splitlines()]
             self.assertAlmostEqual(rows[-1]['bench_passive_lp'], round(150.0 + expected, 4))
+            self.assertIn('bench_hold_hype', rows[-1])
+            self.assertIn('pnl_vs_hold_hype', rows[-1])
 
 
 if __name__ == '__main__':

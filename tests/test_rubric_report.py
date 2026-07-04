@@ -89,7 +89,21 @@ class RubricReportTests(unittest.TestCase):
         # 50/1000*10000 bps over 1 day between equity rows = 500 bps/day
         self.assertAlmostEqual(t1['alpha_vs_5050_bps_per_day']['value'], 500.0, places=1)
         self.assertTrue(t1['alpha_vs_5050_bps_per_day']['pass'])
+        self.assertIsNone(t1['alpha_vs_hold_hype_bps_per_day']['value'])
         self.assertIsNone(t1['alpha_vs_passive_lp_bps_per_day']['value'])
+
+    def test_tier1_equity_alpha_vs_hold_hype(self):
+        t0 = 10_000_000_000
+        equity = [
+            {'ts_ms': t0, 'total_usd': 1000, 'positions_value_usd': 800,
+             'pnl_vs_hold_hype': 0, 'bench_hold_hype': 1000},
+            {'ts_ms': t0 + self.day, 'total_usd': 1100, 'positions_value_usd': 900,
+             'pnl_vs_hold_hype': 25, 'bench_hold_hype': 1000},
+        ]
+        report = self.build(now_ms=t0 + self.day, ledger=[], equity=equity)
+        metric = report['tier1']['alpha_vs_hold_hype_bps_per_day']
+        self.assertAlmostEqual(metric['value'], 250.0, places=1)
+        self.assertTrue(metric['pass'])
 
     def test_tier2_prediction_and_exploration(self):
         grades = [{'verdict': 'hit'}] * 4 + [{'verdict': 'miss'}] * 2
