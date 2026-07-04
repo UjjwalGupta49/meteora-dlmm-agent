@@ -14,18 +14,21 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - A behavior that repeatedly produces economically-out-of-range dead positions is refuted evidence, whatever the original thesis said.
 - Coverage gaps are actionable: if the ledger has no positions of a given shape (e.g. two_sided, small radius), the comparison question is unanswered, and a clean-gate entry in that shape has extra learning value.
 - One-sided entries are directional bets. Allowed, but every one-sided entry must record: directional thesis, why it beats the Jupiter-assisted two-sided alternative, and an explicit invalidation trigger (e.g. "econ-OOR > 2h -> close/rebalance review"). Positions without a recorded invalidation are ungraded bets — reflection should flag them.
+- Cards are graded on `pnl_vs_hold_at_entry_usd` (IL-honest) first, fee yield second — fee-rich but IL-losing shapes are refuted, not promoted.
+- Fee timing (research Q1, 2437 snapshots): UTC hours 13–15 show higher avg pool fee velocity than 05–07 (n=0, as_of=2026-07-04, src=research/market_trends.json). Advisory rebalance/add timing only; do not block off-peak entries.
+- [provisional] When exposure is open, pool fee spikes are not add authority if positions show inactive-at-active-bin or weakening CEX momentum/RSI/MACD (n=3, as_of=2026-07-04, src=research/strategy_scorecard.json#momentum_fee_lp). Advisory hold/monitor bias.
 
 **Ledger lesson (2026-07-04):** [provisional] One-sided USDC is a short-vol directional bet that can sit econ-OOR silently on trend (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc). Advisory: record directional thesis + invalidation; compare Jupiter-assisted two-sided when quote quality allows — not a venue or side default.
 
 ## low_criteria_probe_lp
 
-**Objective:** Start the self-improvement loop by taking HYPE/USDC DLMM learning positions whenever hard safety gates are clean.
+**Objective:** Start the self-improvement loop by taking HYPE/USDC DLMM learning positions when gates are clean and the doctrine's cost bar is met.
 
 **Thesis:** The system cannot learn while permanently flat. Bounded LP positions provide real fee/range/PnL feedback for reflection.
 
 **Default behavior**
-- If flat, no pending transaction, fresh coherent data, source disagreement within limit, SOL reserve >= 0.25, and no emergency stop: prefer a small probe entry over `no_action`.
-- Do not require perfect RSI/MACD, positive momentum, or lab `consider_enter` alignment. Those signals may shape the range and amount, but must not impose a cap below the configured $250 per-position limit.
+- If flat, no pending transaction, fresh coherent data, source disagreement within limit, SOL reserve >= 0.25, and no emergency stop: evaluate a probe entry against the capital-posture doctrine in `/root/meteora-agent/.hermes.md` — enter when expected position fees clear expected IL + costs; otherwise a journaled cash posture is a valid outcome.
+- Do not require perfect RSI/MACD, positive momentum, or lab `consider_enter` alignment. Those signals may shape the range and amount. Size expresses conviction within the configured cap; weak or mixed evidence sizes down.
 - Per-position cap $250. Multiple concurrent positions allowed. USDC-only, HYPE-only, or mixed adds are all allowed when gates pass; choose intentionally and record why.
 - Prefer considering mixed/two-sided inventory before defaulting to a one-sided add, because a single-sided SpotBalanced entry is an edge/directional bet: with only USDC or only HYPE, owned liquidity sits on one side of the formal range and the active bin is effectively at/near the owned-liquidity edge. Jupiter swaps are available for HYPE/USDC inventory shaping using the same Meteora mints; do not force swaps, and do not add a separate Jupiter simulation step. If choosing one-sided, record the expected price direction, why edge exposure is intended, and why unused-liquidity/inactive-at-active-bin risk is acceptable for this packet.
 - Range width expresses the thesis, chosen fresh every entry: expecting stable/ranging price -> concentrate into a narrow range; expecting movement -> widen. There is no default or known-safe width - use volatility evidence, record the radius and reason, and note that widths the ledger has never tried have extra learning value.
@@ -38,6 +41,8 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - When a position was opened single-sided, expect this inactive-at-active-bin failure mode sooner: the position is behaving like a directional bet whose owned-liquidity span starts on one side of price. Do not describe such a position as neutral/balanced unless both token sides or owned-liquidity-at-active-bin support that claim.
 
 ## momentum_fee_lp
+
+**Status:** retired (2026-07-04) — n=3 closed, 0% avg active-at-bin, fee yield ~0.50%/day; pool fee spikes did not convert to position earnings at the active bin.
 
 **Objective:** Enter HYPE/USDC DLMM liquidity when participation and fee opportunity justify range exposure during stable or constructive momentum.
 
@@ -57,13 +62,8 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Stale/disagreeing sources or unresolved pending transaction.
 
 **Sizing/range**
-- Default advisory max: use up to the configured per-position cap ($250 currently) when hard gates are clean; weak/mixed momentum should widen range or reduce aggressiveness, not impose a lower strategy cap.
+- Size expresses conviction within the configured cap; weak or mixed evidence sizes down.
 - Prefer moderate width centered near active bin only after live pool data confirms bins/liquidity/fee tier.
-
-**Current learned note**
-- [hypothesis] Bootstrap mode: bounded learning entries acceptable when hard gates clean and pool fee opportunity is nonzero; weak indicators adjust size/range aggressiveness rather than auto-block (n=14, as_of=2026-07-04, src=research/strategy_scorecard.json#low_criteria_probe_lp). Advisory only.
-- [hypothesis] Fee timing (research Q1, 2437 snapshots): UTC hours 13–15 show higher avg pool fee velocity than 05–07 (n=0, as_of=2026-07-04, src=research/market_trends.json). Advisory rebalance/add timing only; do not block off-peak entries.
-- [provisional] When exposure is open, pool fee spikes are not add authority if positions show inactive-at-active-bin or weakening CEX momentum/RSI/MACD (n=3, as_of=2026-07-04, src=research/strategy_scorecard.json#momentum_fee_lp). Advisory hold/monitor bias.
 
 **Outcome evidence (scorecard 2026-07-03):** n=3 closed, avg active-at-bin 0%, avg econ-OOR 4.13%, fee yield ~0.50%/day, realized PnL ~$3.33. Refuted as default momentum shape on this book: positions did not stay active enough to earn. Prefer mean_reversion_dip_lp or two_sided trials when dip/stabilization evidence exists; do not stack more one-sided USDC momentum adds.
 

@@ -42,8 +42,8 @@ Before any strategy reasoning, read `research/strategy_scorecard.json` (compact 
 ### Trader
 1. Load this skill for any `flat_entry_review` or `strategy_recommendation` wake.
 2. Read active non-expired recommendations, strategy cards, and runtime registry.
-3. Classify entry as `momentum_fee_lp`, `mean_reversion_dip_lp`, or `avoid`.
-4. Never bypass executor gates because a recommendation exists. In live trading, flat wallet plus clean hard gates should favor an entry up to $250 per position rather than no_action; with open positions, evaluate adds on distinct opportunities rather than defaulting to hold-only.; executor gates decide live eligibility.
+3. Classify the entry thesis and tag exactly one enabled strategy_id from the registry (or `avoid`).
+4. Never bypass executor gates because a recommendation exists; executor gates decide live eligibility.
 
 ### Reflection
 1. Use this skill when turning outcomes/missed opportunities into durable learning.
@@ -51,16 +51,9 @@ Before any strategy reasoning, read `research/strategy_scorecard.json` (compact 
 3. Add or revise eval cases when changing strategy behavior.
 4. Keep safety constraints stricter than or equal to previous behavior unless the user explicitly approves loosening.
 
-## Live trading learning mode
-
-Bootstrap phase is over. The HYPE/USDC agent is in live trading: learn, experiment, and self-improve from real positions. Keep hard safety gates non-negotiable and strategy-entry criteria permissive:
-
-- When flat and hard gates are clean, prefer a `low_criteria_probe_lp` entry up to the configured $250 per-position cap over `no_action`.
-- Do not require perfect RSI/MACD, positive momentum, CEX volume re-acceleration, or lab certainty before a learning position.
-- Weak/mixed indicators should reduce size and widen the range; they should not block the first learning loop.
-- Active operator-created `consider_enter` bootstrap recommendations are valid advisory context even if not produced by the lab.
-- Never bypass stale/source/pending/emergency/sizing/simulation/executor gates.
-- Once a probe is open, manage/hold/close/rebalance it from live feedback; when flat or when a distinct new opportunity passes gates, enter or add; do not reuse stale flat recommendations without fresh packet review.
+Entry and sizing posture is defined in the "Capital posture and portfolio doctrine" section of `/root/meteora-agent/.hermes.md`; treat that as the single source.
+Hard safety gates stay non-negotiable.
+Exploration of untested strategy cards happens within the doctrine's exploration budget at reduced size.
 
 ## Safety invariants
 
