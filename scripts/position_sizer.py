@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Deterministic three-bound DLMM position sizer."""
+"""Deterministic bounded DLMM position sizer."""
 from __future__ import annotations
-import argparse, json, statistics, sys
+import argparse, json, statistics, sys, time
 from pathlib import Path
+
+try:
+    from scripts import posture
+except ImportError:  # direct `python3 scripts/position_sizer.py`
+    import posture
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MEDIAN_LIFETIME_HOURS = 21.0
@@ -23,6 +28,26 @@ def load_json(path: Path, default):
         return json.loads(path.read_text()) if path.exists() else default
     except Exception:
         return default
+
+
+def posture_view_or_default(policy: dict, view=None) -> dict:
+    smoothing = policy.get('posture_smoothing') if isinstance(policy.get('posture_smoothing'), dict) else {}
+    default = posture.default_view(smoothing)
+    if not isinstance(view, dict):
+        return default
+    ceiling = _num(view.get('ceiling'))
+    if ceiling is None:
+        return default
+    return {
+        'regime': str(view.get('regime') or default['regime']),
+        'ceiling': min(max(ceiling, 0.0), 1.0),
+        'source': str(view.get('source') or default['source']),
+    }
+
+
+def effective_posture(posture_path: Path, state_path: Path, policy: dict) -> dict:
+    smoothing = policy.get('posture_smoothing') if isinstance(policy.get('posture_smoothing'), dict) else {}
+    return posture.effective(posture_path, state_path, int(time.time() * 1000), smoothing)
 
 
 def read_planner_json(value: str):
@@ -216,7 +241,7 @@ def min_bound(bounds: dict):
 
 def size_position(planner: dict, policy: dict, packet: dict, trends: dict, side: str,
                   median_lifetime_hours: float = DEFAULT_MEDIAN_LIFETIME_HOURS,
-                  fallback_usd=None) -> dict:
+                  fallback_usd=None, posture_view=None) -> dict:
     row, source = selected_row(planner, side)
     eq = equity_from_packet(packet)
     fee, active, il = fee_per_dollar(row, planner, side, fallback_usd), active_fraction(row), il_per_dollar(row, planner, fallback_usd)
@@ -232,11 +257,14 @@ def size_position(planner: dict, policy: dict, packet: dict, trends: dict, side:
         0.0,
         ((_num(policy.get('deployment_max_fraction')) or 0.0) * equity) - eq['open_book_value_usd'],
     )
+    posture_ctx = posture_view_or_default(policy, posture_view)
+    posture_headroom = max(0.0, (posture_ctx['ceiling'] * equity) - eq['open_book_value_usd'])
     bounds = {
         'edge_bound_usd': edge_bound,
         'marginal_bound_usd': marginal,
         'risk_budget_bound_usd': risk_budget,
         'deployment_headroom_usd': deployment_headroom,
+        'posture_headroom_usd': posture_headroom,
     }
     binding, recommended = min_bound(bounds)
     min_position = _num(policy.get('min_position_usd')) or 0.0
@@ -252,6 +280,7 @@ def size_position(planner: dict, policy: dict, packet: dict, trends: dict, side:
         "marginal bound: skipped (planner size_curve.max_economic_usd absent)" if marginal is None else f"marginal bound: max_economic_usd => ${marginal:.2f}",
         f"risk budget bound: max_position_fraction_of_equity => ${risk_budget:.2f}",
         f"deployment headroom: deployment_max_fraction leaves ${deployment_headroom:.2f}",
+        f"posture headroom: {posture_ctx['regime']} ceiling {posture_ctx['ceiling']:.2f} leaves ${posture_headroom:.2f} ({posture_ctx['source']})",
         f"fixed cost check: size * edge * median_lifetime_hours = ${lifetime_edge_usd:.2f}; requires >= ${cost_required:.2f}",
     ]
     if recommended == 0.0:
@@ -269,6 +298,7 @@ def size_position(planner: dict, policy: dict, packet: dict, trends: dict, side:
         'kelly_fraction': _num(policy.get('kelly_fraction')) or 0.0,
         'max_position_fraction_of_equity': _num(policy.get('max_position_fraction_of_equity')) or 0.0,
         'deployment_max_fraction': _num(policy.get('deployment_max_fraction')) or 0.0,
+        'posture': posture_ctx,
         'min_position_usd': _num(policy.get('min_position_usd')) or 0.0,
         'marginal_hurdle': _num(policy.get('marginal_hurdle')),
         'expected_fee_velocity_per_dollar_per_hour': fee,
@@ -295,21 +325,27 @@ def main() -> int:
     ap.add_argument('--policy', default='config/risk_policy.json')
     ap.add_argument('--packet', default='state/latest_market_packet.json')
     ap.add_argument('--trends', default='research/market_trends.json')
+    ap.add_argument('--posture', default='research/market_posture.json')
+    ap.add_argument('--posture-state', default='state/posture_smoother.json')
     args = ap.parse_args()
+    policy = load_json(_path(args.policy), {})
     result = size_position(
         read_planner_json(args.planner_json),
-        load_json(_path(args.policy), {}),
+        policy,
         load_json(_path(args.packet), {}),
         load_json(_path(args.trends), {}),
         args.side,
         median_lifetime_hours(ROOT / 'history/position_ledger.jsonl'),
         fallback_usd=args.usd,
+        posture_view=effective_posture(_path(args.posture), _path(args.posture_state), policy),
     )
     result.update({
         'planner_json_path': args.planner_json,
         'policy_path': args.policy,
         'packet_path': args.packet,
         'trends_path': args.trends,
+        'posture_path': args.posture,
+        'posture_state_path': args.posture_state,
     })
     print(json.dumps(result, sort_keys=True))
     return 0
