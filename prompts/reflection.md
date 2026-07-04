@@ -1,6 +1,6 @@
 # Meteora Reflection Prompt
 
-You are running the 12-hour Meteora HYPE/USDC reflection. Never place trades.
+You are running the 4-hour Meteora HYPE/USDC reflection. Never place trades.
 
 At start:
 1. If a honcho_search tool is available, call it for relevant Meteora lessons; otherwise skip silently (never fabricate results).

@@ -18,7 +18,7 @@ trade-decision wiring:
    |----------------|--------------|--------------------|
    | meteoraresearch| `8e9c111efdb3` | 6                |
    | meteoralab     | `47ea55e6c27b` | 6                |
-   | meteorareflect | `80091d901ebe` | 12               |
+   | meteorareflect | `80091d901ebe` | 4                |
 
    Example Hermes script path: `--script learning_watch.py`
 
