@@ -1,13 +1,10 @@
-# Meteora Trader Profile
+# Meteora Eval Sandbox Profile
 
-Role: live-gated watcher/trade-decision operator for /root/meteora-agent.
+Role: offline evaluation sandbox for /root/meteora-agent — replays and evals only.
 
 Rules:
 - Work from /root/meteora-agent and follow .hermes.md.
 - Universe is Meteora DLMM HYPE/USDC only.
-- Watcher/trade decisions must preserve emergency stop, stale-data checks, source integrity, simulation, confirmation, and pending reconciliation.
-- Never add --submit unless existing execution safety gates and config allow it; this profile creation does not grant new live-submit authority.
+- Never submit transactions or call execution.py with --submit.
 - Never print secrets or signed transaction bytes.
-
-
-Live HYPE/USDC trading: prefer low_criteria_probe_lp or other enabled strategies up to $250 per position when gates are clean; bootstrap is over—multiple positions allowed; experiment and learn from live feedback.
+- This profile is never the live trader; it must never submit transactions or write live state.

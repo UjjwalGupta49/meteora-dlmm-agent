@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 LESSON_SECTIONS = {'Lessons', 'Validated lessons', 'Active hypotheses', 'Quarantine'}
-CURRENT_STANCE_SECTION = 'Current stance'
 TIERS = {'hypothesis', 'provisional', 'confirmed', 'retired'}
 
 SECTION_RE = re.compile(r'^##\s+(.+?)\s*$')
@@ -23,7 +22,7 @@ EVIDENCE_RE = re.compile(r'\(n=(?P<n>\d+),\s*as_of=\d{4}-\d{2}-\d{2},\s*src=[^)]
 FALSIFY_RE = re.compile(r'\|\s*falsify:\s*\S+')
 REVIEW_RE = re.compile(r'\|\s*review:\s*(?P<date>\d{4}-\d{2}-\d{2})\s*$')
 ABSOLUTE_RE = re.compile(r'\b(?:never|always|must|do not|default remain)\b', re.IGNORECASE)
-CURRENT_STANCE_ABSOLUTE_RE = re.compile(r'\b(?:default|never)\b', re.IGNORECASE)
+UNTIERED_CONVICTION_RE = re.compile(r'\b(?:proven|confirmed|always|never|default(?:\s+remain)?)\b', re.IGNORECASE)
 
 
 def excerpt(line: str) -> str:
@@ -83,11 +82,15 @@ def lint_text(text: str, today: dt.date | None = None, generated_at_ms: int | No
                     'code': code,
                     'excerpt': excerpt(stripped),
                 })
-        elif section == CURRENT_STANCE_SECTION and CURRENT_STANCE_ABSOLUTE_RE.search(stripped) and not TIER_RE.search(stripped):
+        elif (
+            section not in LESSON_SECTIONS
+            and UNTIERED_CONVICTION_RE.search(stripped)
+            and not any(f'[{tier}]' in stripped for tier in TIERS)
+        ):
             violations.append({
                 'section': section,
                 'line_no': line_no,
-                'code': 'absolute_without_tier',
+                'code': 'untier_conviction_language',
                 'excerpt': excerpt(stripped),
             })
 

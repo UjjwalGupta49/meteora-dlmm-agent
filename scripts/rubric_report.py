@@ -31,6 +31,7 @@ BAR_PREDICTION_HIT_RATE = 0.6
 BAR_PREDICTION_MIN_GRADED = 5
 BAR_DEAD_CAPITAL_DOLLAR_HOURS_7D = 500
 BAR_EXPLORATION_MIN_N = 5
+BAR_POOL_CONCENTRATION_PCT = 60
 BAR_WAKE_RATE_PCT_24H = 25
 BAR_DECISION_SCHEMA_COMPLETENESS_PCT = 100
 BAR_MEMORY_HYGIENE_VIOLATIONS = 0
@@ -299,6 +300,33 @@ def tier2_exploration(ledger_path: Path, registry_path: Path) -> dict:
     }
 
 
+def tier2_pool_concentration(open_positions_path: Path, limits_path: Path) -> dict:
+    limits = load_json(limits_path, {})
+    bar = limits.get('max_pool_share_pct', BAR_POOL_CONCENTRATION_PCT)
+    cap = float(bar)
+    positions = load_json(open_positions_path, None)
+    if not isinstance(positions, list) or not positions:
+        return {'pool_concentration_pct': metric(None, bar)}
+
+    book = sum(float(row.get('value_usd') or 0) for row in positions if isinstance(row, dict))
+    if book <= 0:
+        return {'pool_concentration_pct': metric(None, bar)}
+
+    pool_values = {}
+    for row in positions:
+        if not isinstance(row, dict):
+            continue
+        pool = row.get('pool')
+        if pool is None:
+            continue
+        pool_values[pool] = pool_values.get(pool, 0.0) + float(row.get('value_usd') or 0)
+    if not pool_values:
+        return {'pool_concentration_pct': metric(None, bar)}
+
+    value = round(100.0 * max(pool_values.values()) / book, 2)
+    return {'pool_concentration_pct': metric(value, bar, lambda v: v <= cap)}
+
+
 def tier3_triggers(path: Path, now_ms: int) -> dict:
     if not path.exists():
         return {
@@ -394,6 +422,8 @@ def build_report(
     triggers_path: Path,
     decisions_path: Path,
     lesson_lint_path: Path | None = None,
+    open_positions_path: Path | None = None,
+    limits_path: Path | None = None,
     now_ms: int | None = None,
 ) -> dict:
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -404,6 +434,10 @@ def build_report(
     tier2.update(tier2_prediction(grades_path))
     tier2.update(tier2_dead_capital(ledger_path, now_ms))
     tier2.update(tier2_exploration(ledger_path, registry_path))
+    tier2.update(tier2_pool_concentration(
+        open_positions_path or ROOT / 'state/open_positions.json',
+        limits_path or ROOT / 'config/trading_limits.json',
+    ))
     tier3 = {}
     tier3.update(tier3_triggers(triggers_path, now_ms))
     tier3.update(tier3_decisions(decisions_path))
@@ -428,6 +462,8 @@ def main() -> int:
     ap.add_argument('--triggers', default='logs/watcher_triggers.jsonl')
     ap.add_argument('--decisions', default='logs/decisions.jsonl')
     ap.add_argument('--lesson-lint', default='state/lesson_lint.json')
+    ap.add_argument('--open-positions', default='state/open_positions.json')
+    ap.add_argument('--limits', default='config/trading_limits.json')
     ap.add_argument('--out', default='research/rubric_report.json')
     ap.add_argument('--print-summary', action='store_true')
     args = ap.parse_args()
@@ -440,6 +476,8 @@ def main() -> int:
         ROOT / args.triggers,
         ROOT / args.decisions,
         ROOT / args.lesson_lint,
+        ROOT / args.open_positions,
+        ROOT / args.limits,
     )
     write_json(ROOT / args.out, report)
 

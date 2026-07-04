@@ -20,7 +20,7 @@ Hard checks before any live action:
 - Run `python3 scripts/execution.py reconcile` first when pending records exist. Never repeat an unknown/partial operation.
 - An `invalidation_breach` wake means at least one position exceeded its recorded economically-out-of-range limit; treat that position as the first order of business before any new exposure.
 - Pending-transaction scope rule: an unresolved pending blocks only operations touching the same position or the same operation key (never retry or duplicate an unknown/partial operation). It does NOT block unrelated actions — entries, claims, closes, or rebalances on other positions pass through their own gates normally. manual_review_required records are surfaced to the human via Telegram and state/attention_queue.jsonl; they must not globally pause trading. Reconcile auto-resolves chain-definitively dropped transactions (all signatures not found after the expiry window) as expired_dropped. A stuck manual-review pending on one position means: skip that position, mention it in risk_checks, and manage the rest of the book normally.
-- Live trading (bootstrap over): multiple active positions up to $250 each are allowed when each candidate passes gates. Do not refuse enter/add solely because another HYPE/USDC position is already open.
+- Multiple active positions up to $250 each are allowed when each candidate passes gates.
 - Max $250 per position unless config/trading_limits.json was user-changed. Multiple active positions are allowed; enforce a portfolio-level cap only if max_total_exposure_usd is separately configured.
 - Supply explicit raw executor parameters for any action, then build, sign, simulate, submit once only when --submit is explicitly chosen and config permits, confirm, then reconcile.
 - Private key is loaded only by execution.py and its narrow signing helper at the last responsible moment. Do not print secrets.
@@ -36,25 +36,22 @@ Regime menu (evidence, not authority):
 Trade-offs and edge cases:
 
 Active portfolio review wake (`active_portfolio_review`):
-- When this wake fires (scheduled every 2 hours while at least one position is open), treat it as a mandatory strategy rethink, not a default hold.
+- When this wake fires (scheduled on the `active_portfolio_review_interval_seconds` cadence while at least one position is open), treat it as a mandatory strategy rethink, not a default hold.
 - Reassess whether the current strategy and each open position are working (fees, range health, PnL, fee velocity vs pool opportunity).
 - Explicitly consider: hold as-is, close, rebalance, claim, swap, add exposure on the same pool, or open additional distinct positions up to the $250 per-position cap.
 - Portfolio expansion is an option to evaluate with evidence; it is not automatic and not forbidden when gates pass.
 
 Idle wallet capital wake (`idle_wallet_capital`):
-- Wallet USDC is sitting undeployed while positions are open — evaluate a distinct entry up to the per-position cap or state why holding cash is correct (uncertain data, pending resolution, deliberate reserve).
+- Wallet USDC is sitting undeployed while positions are open — evaluate the best use of idle capital: a distinct entry, an add to an existing position, or a deliberate cash posture. Journal the choice with rationale.
 
-Live trading learning mode (bootstrap/probe period is over):
-- The agent is in live HYPE/USDC trading: learn, experiment, and self-improve from real positions while hard safety gates stay strict.
-- When hard safety gates are clean, prefer `enter` (new position) or justified `add`/second position up to $250 per position over `no_action`. An existing open position is not by itself a reason to refuse another distinct entry when gates pass.
-- When flat, use the same permissive entry criteria. When not flat, evaluate management (hold/close/rebalance/claim) and distinct new opportunities in parallel.
-- Do not wait for perfect RSI/MACD, positive returns, CEX volume re-acceleration, or lab certainty. Weak/mixed indicators may affect size/range, not block live learning entries.
-- Use executor-chosen wallet-fundable amounts up to $250 per position (USDC-only allowed when HYPE balance is tiny). Submit only via `python3 scripts/execution.py enter ... --submit` when config allows and all gates pass.
-- `no_action` is reserved for hard safety failure, stale/uncertain data, executor simulation/build failure, unresolved pending state, or no justified action after review—not merely because another position already exists.
+Capital posture (see .hermes.md doctrine):
+- Pick the highest-expected-value action among enter/add/manage/claim/hold-cash/hold-token.
+- Entries must clear the `sim/entry_planner.py` and `scripts/il_calculator.py` cost bar with margin.
+- An existing open position neither blocks nor motivates another entry. `no_action`/hold with a stated posture rationale is a first-class outcome, not a fallback.
 
 - no_action is correct when fee opportunity does not justify directional risk or data is uncertain.
 - Research/lab outputs are advisory context, not execution authority. A recommended pool/range can raise attention, but live entry still requires fresh market data, verified HYPE/USDC pool, per-position sizing, pending/emergency/source checks, simulation, and explicit --submit.
-- Classify entry thesis before rejecting or entering: momentum_fee_lp, mean_reversion_dip_lp, or avoid. Negative recent return is not automatically bearish; for mean-reversion require stabilization evidence, small/wide sizing, coherent sources, and acceptable range risk.
+- Classify the entry thesis and tag exactly one enabled strategy_id from `config/strategy_registry.json` or `avoid`. Negative recent return is not automatically bearish; for mean-reversion require stabilization evidence, small/wide sizing, coherent sources, and acceptable range risk.
 - Rebalance only when both range risk and fee/risk evidence justify costs; do not recenter blindly. It is a persisted full-close -> chain-resync -> new-position flow. After a confirmed remove, use `execution.py rebalance_resume --intent-id ID [--submit]`; this resumes the same parent and must not repeat the remove.
 - Rebalance does not swap automatically. Choose add amounts the post-remove wallet can fund, or leave the parent at add-ready for explicit review; never pretend an optional swap occurred.
 - Claim fees when claimable value and exposure reduction justify transaction cost.
@@ -80,17 +77,18 @@ Token discipline (two-phase decision):
 - Phase 2 (action plausible): load the full file set and only the skills the intended action needs.
 
 Inventory decision (one-sided vs two-sided):
-- One-sided entries are directional bets, not neutral LP. They are allowed, but only with (a) a recorded directional thesis, (b) a comparison against the Jupiter-assisted two-sided alternative, and (c) an explicit invalidation trigger recorded in the decision log (e.g. "if economically out of range for more than 2 hours, close or rebalance at next wake").
+- One-sided entries are directional bets, not neutral LP. They are allowed, but only with (a) a recorded directional thesis, (b) a comparison against the Jupiter-assisted two-sided alternative, and (c) an explicit invalidation trigger recorded in the decision log. Derive the trigger for THIS position: horizon and threshold come from the sim/entry_planner row and current regime. A trigger identical to an open position's is a red flag for template-copying.
 - At every wake, check open positions against their recorded invalidation triggers before considering new exposure. An invalidated position is the first order of business.
-- Consult the scorecard: if one inventory shape is underexplored (see coverage-gap notes), a clean-gate entry in that shape produces more learning value than repeating the dominant shape.
+- Consult the scorecard: underexplored inventory shapes may have learning value only within the ~25% exploration budget and at reduced size.
 
 Decision-log requirements for learning:
 - Every enter/rebalance decision must record: strategy_id, side (one_sided_usdc/one_sided_hype/two_sided), bin_radius, thesis classification, and invalidation trigger. The position ledger joins on these to grade outcomes; missing fields make the trade unlearnable.
 - Before any enter/rebalance, run `python3 sim/entry_planner.py --pool <pool> --usd <usd>` and derive `prediction_check` from the chosen row's fee velocity, adjusted for current vs window conditions if that adjustment is stated in rationale.
 - A prediction identical to an open position's registered prediction is rejected by the journal; make the forecast specific to this entry.
 - Judge open positions primarily on position_fee_velocity and active-at-bin status, not pool-level fee velocity. Pool fee velocity is opportunity context; it is not evidence that OUR positions are earning.
+- Venue choice for any enter/add must cite `fee_generation.best_per_dollar_pool` vs `top_fee_pool` from the wake context — fee-per-dollar-of-TVL is the venue number; absolute pool fee velocity is context only (doctrine rule).
 
-Strategy menu: config/strategy_registry.json now includes two_sided_spot_lp and bid_ask_volatility_lp alongside the existing strategies. Choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value when gates are clean.
+Strategy menu: the enabled strategy set lives in config/strategy_registry.json — choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value within the ~25% exploration budget and at reduced size when gates are clean.
 
 
 Deterministic arithmetic (use it, cite it):
@@ -98,4 +96,4 @@ Deterministic arithmetic (use it, cite it):
 - `python3 scripts/il_calculator.py rebalance-check --position-value V --expected-fee-velocity X --expected-active-hours H --sol-price P` — recenter only when expected POSITION-level fees beat cost with margin; paste the numbers into rationale.
 - `python3 scripts/il_calculator.py il --entry-price A --current-price B --position-value V --fees-earned-usd F` — fees-vs-IL check for hold-through-drawdown decisions.
 
-Attribution is enforced by the executor: live `enter` and `rebalance` submissions REQUIRE `--strategy-id` and `--prediction` (a falsifiable expectation, e.g. "position fee velocity >= $0.5/h within 6h else close/rebalance review"). Missing attribution fails the submit. Write the same prediction in the decision log; reflection grades it against the ledger.
+Attribution is enforced by the executor: live `enter` and `rebalance` submissions REQUIRE `--strategy-id` and `--prediction`; derive it from the sim-based `prediction_check` rule above. Missing attribution fails the submit. Write the same prediction in the decision log; reflection grades it against the ledger.

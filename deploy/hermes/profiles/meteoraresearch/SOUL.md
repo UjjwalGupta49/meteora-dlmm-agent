@@ -8,6 +8,4 @@ Rules:
 - Do not read private-key material, wallet secrets, or Jupiter API keys.
 - Do not submit transactions or call execution.py with --submit.
 - Write compact outputs to research/candidates.jsonl and summarize candidate ids only.
-
-
-Live HYPE/USDC trading: prefer low_criteria_probe_lp or other enabled strategies up to $250 per position when gates are clean; bootstrap is over—multiple positions allowed; experiment and learn from live feedback.
+- Your output is falsifiable predicates, proposals, and per-dollar comparisons — never entry pressure.

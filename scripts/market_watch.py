@@ -322,7 +322,7 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
         fee_velocity_h1_usd_per_hour=volume_h1 * lp_fee_rate
         fee_velocity_usd_per_hour=fee_velocity_m5_usd_per_hour if volume_m5 > 0 else fee_velocity_h1_usd_per_hour
         fee_apr_estimate=(fee_velocity_usd_per_hour * 24 * 365 / tvl) if tvl else None
-        pools.append({'pool':pool.get('pool'),'pair_ok':ok,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_apr_estimate':fee_apr_estimate})
+        pools.append({'pool':pool.get('pool'),'pair_ok':ok,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_per_dollar_per_hour':(fee_velocity_usd_per_hour / tvl) if fee_velocity_usd_per_hour is not None and tvl and tvl > 0 else None,'fee_apr_estimate':fee_apr_estimate})
         if not ok: continue
         for pos in pool.get('positions') or []:
             lb=pos.get('lowerBinId'); ub=pos.get('upperBinId')
@@ -352,12 +352,14 @@ def add_histories(packet, prev_packet):
     position_fees=sum(p.get('claimable_fee_delta_usd') or 0 for p in d.get('positions',[]))
     pool_fee_velocity=sum(p.get('fee_velocity_usd_per_hour') or 0 for p in d.get('pools',[]) if p.get('pair_ok'))
     top_pool=max((p for p in d.get('pools',[]) if p.get('pair_ok')), key=lambda p:p.get('fee_velocity_usd_per_hour') or 0, default=None)
+    best_pool=max((p for p in d.get('pools',[]) if p.get('pair_ok') and p.get('fee_per_dollar_per_hour') is not None), key=lambda p:p.get('fee_per_dollar_per_hour') or 0, default=None)
     d['fee_generation']={
         'claimable_fee_delta_usd':position_fees,
         'position_fee_velocity_usd_per_hour':(position_fees/dt*3600 if dt else None),
         'pool_fee_velocity_usd_per_hour':pool_fee_velocity,
         'fee_velocity_usd_per_hour':pool_fee_velocity,
-        'top_fee_pool':({'pool':top_pool.get('pool'),'fee_velocity_usd_per_hour':top_pool.get('fee_velocity_usd_per_hour'),'fee_apr_estimate':top_pool.get('fee_apr_estimate'),'volume_usd_m5':(top_pool.get('pool_market') or {}).get('volume_usd_m5'),'volume_usd_h1':(top_pool.get('pool_market') or {}).get('volume_usd_h1'),'dynamicFee':top_pool.get('dynamicFee')} if top_pool else None),
+        'top_fee_pool':({'pool':top_pool.get('pool'),'fee_velocity_usd_per_hour':top_pool.get('fee_velocity_usd_per_hour'),'fee_per_dollar_per_hour':top_pool.get('fee_per_dollar_per_hour'),'fee_apr_estimate':top_pool.get('fee_apr_estimate'),'volume_usd_m5':(top_pool.get('pool_market') or {}).get('volume_usd_m5'),'volume_usd_h1':(top_pool.get('pool_market') or {}).get('volume_usd_h1'),'dynamicFee':top_pool.get('dynamicFee')} if top_pool else None),
+        'best_per_dollar_pool':({'pool':best_pool.get('pool'),'fee_per_dollar_per_hour':best_pool.get('fee_per_dollar_per_hour'),'fee_velocity_usd_per_hour':best_pool.get('fee_velocity_usd_per_hour'),'tvl_usd':best_pool.get('tvl_usd')} if best_pool else None),
         'source':'pool_volume_x_dlmm_fee_rate'
     }
     d['fee_generation']['fee_velocity_change_pct']=pct_change(d['fee_generation']['fee_velocity_usd_per_hour'], ((prevd.get('fee_generation') or {}).get('fee_velocity_usd_per_hour')))

@@ -134,7 +134,25 @@ class VerifierRegressionTests(unittest.TestCase):
         mw.add_histories(packet, {'ts_ms':1000,'derived':{'fee_generation':{'fee_velocity_usd_per_hour':1}}})
         self.assertFalse(pair_errors)
         self.assertGreater(packet['derived']['fee_generation']['fee_velocity_usd_per_hour'], 0)
+        self.assertAlmostEqual(pools[0]['fee_per_dollar_per_hour'], pools[0]['fee_velocity_usd_per_hour'] / pools[0]['tvl_usd'])
+        self.assertEqual(packet['derived']['fee_generation']['top_fee_pool']['fee_per_dollar_per_hour'], pools[0]['fee_per_dollar_per_hour'])
         self.assertEqual(packet['derived']['fee_generation']['source'], 'pool_volume_x_dlmm_fee_rate')
+
+    def test_best_per_dollar_pool_ignores_missing_ratios(self):
+        packet={'ts_ms':2000,'derived':{'positions':[],'pools':[
+            {'pool':'BIG','pair_ok':True,'fee_velocity_usd_per_hour':100,'fee_per_dollar_per_hour':0.01,'tvl_usd':10000},
+            {'pool':'SMALL','pair_ok':True,'fee_velocity_usd_per_hour':20,'fee_per_dollar_per_hour':0.04,'tvl_usd':500},
+            {'pool':'ZERO','pair_ok':True,'fee_velocity_usd_per_hour':50,'fee_per_dollar_per_hour':None,'tvl_usd':0},
+            {'pool':'NONE','pair_ok':True,'fee_velocity_usd_per_hour':50,'fee_per_dollar_per_hour':None,'tvl_usd':None},
+        ]}}
+        mw.add_histories(packet, {'ts_ms':1000,'derived':{}})
+        self.assertEqual(packet['derived']['fee_generation']['top_fee_pool']['pool'], 'BIG')
+        self.assertEqual(packet['derived']['fee_generation']['best_per_dollar_pool'], {'pool':'SMALL','fee_per_dollar_per_hour':0.04,'fee_velocity_usd_per_hour':20,'tvl_usd':500})
+
+    def test_best_per_dollar_pool_empty_pools_is_none(self):
+        packet={'ts_ms':2000,'derived':{'positions':[],'pools':[]}}
+        mw.add_histories(packet, {'ts_ms':1000,'derived':{}})
+        self.assertIsNone(packet['derived']['fee_generation']['best_per_dollar_pool'])
 
     def test_all_enabled_conditions_implemented(self):
         policy=json.loads(Path('config/wake_conditions.json').read_text())
