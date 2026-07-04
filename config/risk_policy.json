@@ -6,6 +6,12 @@
   "kelly_fraction": 0.35,
   "max_position_fraction_of_equity": 0.35,
   "deployment_max_fraction": 0.85,
+  "posture_smoothing": {
+    "default_ceiling": 0.5,
+    "max_raise_per_update": 0.15,
+    "min_dwell_hours": 24,
+    "raise_confirmations": 2
+  },
   "marginal_hurdle": 0.5,
   "min_position_usd": 25,
   "il_estimate_mode": "planner_inventory_delta"
