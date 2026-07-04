@@ -25,6 +25,14 @@ Hard checks before any live action:
 - Supply explicit raw executor parameters for any action, then build, sign, simulate, submit once only when --submit is explicitly chosen and config permits, confirm, then reconcile.
 - Private key is loaded only by execution.py and its narrow signing helper at the last responsible moment. Do not print secrets.
 
+Regime menu (evidence, not authority):
+- Read `compact_context.regime` first; use `research/market_trends.json` for 6h/24h return and volatility detail.
+- Trend `up`: prefer `one_sided_hype_ask_lp` above price or a two-sided range skewed upward.
+- In strength, avoid opening fresh one-sided USDC bids unless there is separate stabilization/reversal evidence.
+- Trend `flat`: use the current concentrated two-sided playbook and volatility-sized width.
+- Trend `down`: one-sided USDC bid only with stabilization evidence; otherwise hold/no_action.
+- The regime label never overrides executor gates, source/pending/emergency checks, sizing caps, simulation, or invalidation discipline.
+
 Trade-offs and edge cases:
 
 Active portfolio review wake (`active_portfolio_review`):

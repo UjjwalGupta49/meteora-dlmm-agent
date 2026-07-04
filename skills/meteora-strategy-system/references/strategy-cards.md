@@ -116,6 +116,26 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Outcome evidence:** none yet — this card exists to generate it. Grade every position tagged `two_sided_spot_lp` in the scorecard.
 
+## one_sided_hype_ask_lp
+
+**Status:** candidate strategy (added 2026-07-04 from ledger coverage gap — zero one-sided HYPE ask positions existed, so uptrend LP-vs-hold evidence was missing).
+
+**Objective:** Keep HYPE beta in an uptrend while using DLMM bins above active price to ladder sells into strength and earn fees.
+
+**Thesis:** Depositing HYPE only in bins above the active bin keeps full token exposure until price rallies into the range, then gradually sells HYPE into strength while earning fees. This shape exists to beat holding HYPE in an uptrend, not to be market-neutral.
+
+**Entry**
+- Only when `research/market_trends.json` `trend_regime_now.regime` is `up`, hard gates are clean, and the decision records why one-sided HYPE above price beats simply holding or a Jupiter-assisted two-sided Spot entry.
+- Use one-sided X (HYPE) only; bins must be strictly above the active bin. Record `side=one_sided_hype`, strategy_id, chosen radius/explicit min/max bins, and invalidation trigger.
+- Width expresses expected rally magnitude: use `research/market_trends.json` `volatility_regime_now` evidence and recent horizon returns; there is no default width.
+- Keep StrategyType `SpotBalanced`; the executor supports Spot/BidAsk/Curve strategy types, while one-sided behavior comes from token amounts and bin placement.
+
+**Exit / management**
+- Invalidation: if price falls below the owned-liquidity range, the position becomes 100% un-earning HYPE below price. Economically OOR > 2h triggers close/rebalance review with the same discipline as other cards.
+- If trend regime flips flat/down before entry or while managing an unearning position, do not add more HYPE ask exposure without fresh stabilization and fee evidence.
+
+**Outcome evidence:** none yet — 0 lifetime positions with `side=one_sided_hype`. Grade every position tagged `one_sided_hype_ask_lp` against holding HYPE, not against market-neutral LP.
+
 ## bid_ask_volatility_lp
 
 **Status:** candidate strategy (added 2026-07-03; untested — research card, sized conservatively).

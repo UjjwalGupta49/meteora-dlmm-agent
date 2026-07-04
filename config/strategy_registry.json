@@ -359,6 +359,60 @@
     },
     {
       "behavior": [
+        "enter_only_when_trend_regime_now_is_up_and_gates_clean",
+        "deposit_one_sided_hype_only_in_bins_strictly_above_active_bin",
+        "record_strategy_id_side_radius_min_max_bins_and_invalidation_in_decision_log"
+      ],
+      "display_name": "One-sided HYPE ask LP (uptrend)",
+      "enabled": true,
+      "entry_lens": "uptrend_regime_hype_above_price_when_gates_clean",
+      "exit_learning_policy": "Invalidation: price below the owned-liquidity range leaves the position 100% un-earning HYPE below price; economically OOR > 2h triggers close/rebalance review. Grade against holding HYPE, not market-neutral LP.",
+      "id": "one_sided_hype_ask_lp",
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "trend_regime_now is down or flat",
+        "uptrend evidence depends on missing 6h or 24h market_trends horizons"
+      ],
+      "objective": "Keep HYPE beta in an uptrend while laddering sells into strength through DLMM bins above the active price and earning fees on the way up.",
+      "thesis": "Depositing HYPE only in bins above the active bin keeps full token exposure until price rallies into the range, then gradually sells HYPE into strength while earning fees. This shape exists to beat holding HYPE in an uptrend, not to be market-neutral.",
+      "positive_evidence": [
+        {
+          "field": "trend_regime_now.regime",
+          "operator": "==",
+          "value": "up",
+          "weight": 2
+        },
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        },
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Use one-sided X (HYPE) only with bins strictly above the active bin; the entry must set explicit min/max bins above active price rather than a symmetric default. Width expresses expected rally magnitude: use research/market_trends.json volatility_regime_now evidence plus 6h/24h trend returns, and record the chosen radius or min/max bins. There is no default width.",
+        "strategy_type": "SpotBalanced"
+      },
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "Full per-position cap allowed; the strategy is directional by shape, not by oversizing."
+      },
+      "source": "operator_discovery_upgrade_20260704"
+    },
+    {
+      "behavior": [
         "enter_only_when_vol_regime_normal_or_volatile_and_multi_horizon_returns_disagree_in_sign",
         "balanced_inventory_preferred",
         "record_strategy_id_side_radius_and_invalidation_in_decision_log"
@@ -400,5 +454,5 @@
       "source": "operator_discovery_upgrade_20260703"
     }
   ],
-  "updated_at_ms": 1783082075920
+  "updated_at_ms": 1783147474617
 }

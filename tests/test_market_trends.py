@@ -41,12 +41,19 @@ class TrendsTests(unittest.TestCase):
         regime2 = mt.vol_regime(rows_from(specs2))
         self.assertIn(regime2['regime'], ('calm', 'normal'))
 
+    def test_trend_regime_now_labels_from_horizons(self):
+        self.assertEqual(mt.trend_regime_now({'6h': {'price_return_pct': 1.0}, '24h': {'price_return_pct': 2.0}})['regime'], 'up')
+        self.assertEqual(mt.trend_regime_now({'6h': {'price_return_pct': -1.0}, '24h': {'price_return_pct': -2.0}})['regime'], 'down')
+        self.assertEqual(mt.trend_regime_now({'6h': {'price_return_pct': 0.9}, '24h': {'price_return_pct': 2.5}})['regime'], 'flat')
+        self.assertEqual(mt.trend_regime_now({'6h': {'price_return_pct': 1.2}}), {})
+
     def test_build_horizons_and_fee_timing(self):
         now = 1_000_000_000_000 + 73 * 3600 * 1000
         rows = rows_from([(100.0 + i * 0.01, 5.0, 100.0 + i) for i in range(73 * 12)])
         out = mt.build(rows, now_ms=now)
         self.assertIn('1h', out['horizons'])
         self.assertIn('72h', out['horizons'])
+        self.assertIn('trend_regime_now', out)
         self.assertGreater(out['span_hours'], 70)
         self.assertTrue(out['fee_timing'].get('avg_fee_velocity_by_hour'))
         self.assertEqual(len(out['fee_timing']['best_hours_utc']), 4)

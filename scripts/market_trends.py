@@ -23,6 +23,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HORIZONS_HOURS = (1, 6, 24, 72)
+TREND_UP_RET_6H_PCT = 1.0
+TREND_UP_RET_24H_PCT = 2.0
+TREND_DOWN_RET_6H_PCT = -1.0
+TREND_DOWN_RET_24H_PCT = -2.0
 
 
 def read_snapshots(path: Path):
@@ -158,6 +162,23 @@ def vol_regime(rows):
             'note': 'Width expresses the thesis: stable price -> concentrate (narrow), expected movement -> widen. Heuristic evidence, not a rule; executor gates and live context decide.'}
 
 
+def trend_regime_now(horizons):
+    ret6 = (horizons.get('6h') or {}).get('price_return_pct')
+    ret24 = (horizons.get('24h') or {}).get('price_return_pct')
+    if ret6 is None or ret24 is None:
+        return {}
+    if ret6 >= TREND_UP_RET_6H_PCT and ret24 >= TREND_UP_RET_24H_PCT:
+        label = 'up'
+    elif ret6 <= TREND_DOWN_RET_6H_PCT and ret24 <= TREND_DOWN_RET_24H_PCT:
+        label = 'down'
+    else:
+        label = 'flat'
+    return {'regime': label,
+            'ret_6h_pct': ret6,
+            'ret_24h_pct': ret24,
+            'note': 'Up requires 6h >= +1% and 24h >= +2%; down requires 6h <= -1% and 24h <= -2%. Evidence, not a rule; executor gates and live context decide.'}
+
+
 def build(rows, now_ms=None):
     now_ms = now_ms or int(time.time() * 1000)
     horizons = {}
@@ -175,6 +196,7 @@ def build(rows, now_ms=None):
         'all_time': window_summary(rows) if rows else {},
         'fee_timing': fee_by_utc_hour(last_72h),
         'volatility_regime_now': vol_regime(last_72h),
+        'trend_regime_now': trend_regime_now(horizons),
         'how_to_use': 'Research surface for trends: compare horizons for direction (e.g. 1h vs 24h fee trend), '
                       'use fee_timing for when fees actually happen, use volatility_regime_now for range-width '
                       'evidence. Cite specific numbers in decisions and proposals.',

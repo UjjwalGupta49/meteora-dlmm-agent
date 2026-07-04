@@ -20,6 +20,9 @@ class WakePolicyTests(unittest.TestCase):
     def test_false_without_conditions(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':[], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180})
         self.assertFalse(ev['wakeAgent'])
+    def test_compact_context_regime_is_none_in_replay_mode(self):
+        ev=mw.evaluate(self.make_packet(), {'enabled_conditions':['material_price_move'], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
+        self.assertIsNone(ev['compact_context']['regime'])
     def test_invalidation_breach_before_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
