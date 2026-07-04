@@ -38,6 +38,7 @@
   "material_price_move_bps_5m": 20,
   "pending_tx_wakes": true,
   "persistent_cooldown_max_multiplier": 8,
+  "position_near_edge_bps": 40,
   "position_near_edge_pct": 20,
   "schema_version": 1,
   "source_disagreement_wakes": true,

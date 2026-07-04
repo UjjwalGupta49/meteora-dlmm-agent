@@ -291,4 +291,47 @@ class WakePolicyTests(unittest.TestCase):
         self.assertEqual(live, [True, True, False])
         self.assertEqual(result['wakes'], sum(live))
         self.assertEqual(result['non_wakes'], len(live)-sum(live))
+    def _near_edge_policy(self, bps=40, pct=20, legacy_only=False):
+        pol={'enabled_conditions':['position_range_risk'],'cooldown_seconds':0,'schema_version':1,'position_near_edge_pct':pct}
+        if not legacy_only: pol['position_near_edge_bps']=bps
+        return pol
+    def _near_edge_packet(self, positions):
+        pkt=self.make_packet()
+        pkt['derived']['positions']=positions
+        return pkt
+    def _near_edge_eval(self, positions, policy):
+        return mw.evaluate(self._near_edge_packet(positions), policy, {'max_data_age_seconds':180}, apply_cd=False)
+    def test_position_near_edge_bps_narrow_three_bins_no_wake(self):
+        pos={'position':'P1','pool':'POOL','in_range':True,'edge_pct':30.0,'edge_distance_bps':60}
+        ev=self._near_edge_eval([pos], self._near_edge_policy(bps=40))
+        self.assertFalse(any(r.get('code')=='position_near_edge' for r in ev['reasons']))
+    def test_position_near_edge_bps_narrow_one_bin_wakes(self):
+        pos={'position':'P1','pool':'POOL','in_range':True,'edge_pct':10.0,'edge_distance_bps':20}
+        ev=self._near_edge_eval([pos], self._near_edge_policy(bps=40))
+        reasons=[r for r in ev['reasons'] if r.get('code')=='position_near_edge']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['edge_distance_bps'], 20)
+        self.assertEqual(reasons[0]['edge_pct'], 10.0)
+    def test_position_near_edge_bps_wide_one_bin_wakes(self):
+        pos={'position':'P1','pool':'POOL','in_range':True,'edge_pct':2.08,'edge_distance_bps':20}
+        ev=self._near_edge_eval([pos], self._near_edge_policy(bps=40))
+        reasons=[r for r in ev['reasons'] if r.get('code')=='position_near_edge']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['edge_distance_bps'], 20)
+    def test_position_near_edge_legacy_pct_without_bps_key(self):
+        pos={'position':'P1','pool':'POOL','in_range':True,'edge_pct':15.0,'edge_distance_bps':60}
+        ev=self._near_edge_eval([pos], self._near_edge_policy(legacy_only=True))
+        reasons=[r for r in ev['reasons'] if r.get('code')=='position_near_edge']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['edge_pct'], 15.0)
+    def test_enrich_meteora_edge_distance_bps(self):
+        pool={'pool':'POOL','tokenX':{'mint':mw.BASE,'decimals':9},'tokenY':{'mint':mw.QUOTE,'decimals':6},'binStep':20,'activeBin':{'binId':103},'reserves':{'xAmount':{'raw':'1000000000'},'yAmount':{'raw':'1000000'}},'feeInfo':{'baseFeeRatePercentage':'0.2','protocolFeePercentage':'0'},'positions':[{'publicKey':'P1','lowerBinId':100,'upperBinId':110,'totalXAmount':'0','totalYAmount':'0','feeX':'0','feeY':'0'}]}
+        _, positions, _, _, _=mw.enrich_meteora({'meteora':{'data':[pool]}}, 10, [], True)
+        self.assertEqual(positions[0]['edge_distance_bps'], 60.0)
+        self.assertAlmostEqual(positions[0]['edge_pct'], 30.0)
+    def test_enrich_meteora_edge_distance_bps_missing_bin_step(self):
+        pool={'pool':'POOL','tokenX':{'mint':mw.BASE,'decimals':9},'tokenY':{'mint':mw.QUOTE,'decimals':6},'activeBin':{'binId':103},'reserves':{'xAmount':{'raw':'1000000000'},'yAmount':{'raw':'1000000'}},'feeInfo':{'baseFeeRatePercentage':'0.2','protocolFeePercentage':'0'},'positions':[{'publicKey':'P1','lowerBinId':100,'upperBinId':110,'totalXAmount':'0','totalYAmount':'0','feeX':'0','feeY':'0'}]}
+        _, positions, _, _, _=mw.enrich_meteora({'meteora':{'data':[pool]}}, 10, [], True)
+        self.assertIsNone(positions[0]['edge_distance_bps'])
+        self.assertAlmostEqual(positions[0]['edge_pct'], 30.0)
 if __name__=='__main__': unittest.main()
