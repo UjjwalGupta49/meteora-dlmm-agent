@@ -86,6 +86,8 @@ Inventory decision (one-sided vs two-sided):
 
 Decision-log requirements for learning:
 - Every enter/rebalance decision must record: strategy_id, side (one_sided_usdc/one_sided_hype/two_sided), bin_radius, thesis classification, and invalidation trigger. The position ledger joins on these to grade outcomes; missing fields make the trade unlearnable.
+- Before any enter/rebalance, run `python3 sim/entry_planner.py --pool <pool> --usd <usd>` and derive `prediction_check` from the chosen row's fee velocity, adjusted for current vs window conditions if that adjustment is stated in rationale.
+- A prediction identical to an open position's registered prediction is rejected by the journal; make the forecast specific to this entry.
 - Judge open positions primarily on position_fee_velocity and active-at-bin status, not pool-level fee velocity. Pool fee velocity is opportunity context; it is not evidence that OUR positions are earning.
 
 Strategy menu: config/strategy_registry.json now includes two_sided_spot_lp and bid_ask_volatility_lp alongside the existing strategies. Choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value when gates are clean.

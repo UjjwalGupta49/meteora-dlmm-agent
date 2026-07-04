@@ -28,11 +28,24 @@ def validate_decision(record):
             if not isinstance(pc.get('metric'), str) or pc.get('op') not in PREDICTION_OPS or not _number(pc.get('value')) or not _number(pc.get('horizon_hours')) or pc.get('horizon_hours') <= 0: raise ValueError('invalid_prediction_check')
     if record.get('action') in POSITION_ACTIONS:
         for k in ('pool','position'): _nonempty_str(record, k)
+def _invalidation_registry():
+    try:
+        data=json.loads((ROOT/'state'/'invalidation_registry.json').read_text())
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+def _reject_duplicate_prediction(record):
+    pred=record.get('prediction'); pos=record.get('position')
+    if not isinstance(pred, str): return
+    for k,v in _invalidation_registry().items():
+        if k != pos and isinstance(v, dict) and v.get('prediction') == pred: raise ValueError('duplicate_prediction')
 def append(kind, record):
     if kind == 'decisions':
         if not isinstance(record, dict): raise ValueError('record_must_be_object')
         record.setdefault('schema_version', 2); validate_decision(record)
-    p=ROOT/'logs'/(kind+'.jsonl'); p.parent.mkdir(exist_ok=True); record.setdefault('ts_ms', int(time.time()*1000)); p.open('a').write(json.dumps(record,sort_keys=True,separators=(',',':'))+'\n')
+        if record.get('action') in ATTRIBUTED_ACTIONS: _reject_duplicate_prediction(record)
+    p=ROOT/'logs'/(kind+'.jsonl'); p.parent.mkdir(exist_ok=True); record.setdefault('ts_ms', int(time.time()*1000))
+    with p.open('a') as f: f.write(json.dumps(record,sort_keys=True,separators=(',',':'))+'\n')
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('kind', choices=['decisions','executions','policy_changes','reflections']); ap.add_argument('--json', required=True); a=ap.parse_args(); record=json.loads(a.json)
     try: append(a.kind, record)

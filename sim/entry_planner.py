@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Sweep counterfactual DLMM entry shapes over recent feature ticks."""
+from __future__ import annotations
+import argparse, json
+from pathlib import Path
+
+try:
+    from simulator import simulate_position, ticks_from_features
+except ImportError:
+    from sim.simulator import simulate_position, ticks_from_features
+
+ROOT = Path(__file__).resolve().parents[1]
+SIDES = ('two_sided', 'one_sided_usdc', 'one_sided_hype')
+MIN_TICKS = 12
+HOW_TO_USE = (
+    "Use the chosen row as a recent-past replay forecast and journal its "
+    "fee_velocity_usd_per_hour as prediction_check for the entry."
+)
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def read_jsonl(path: Path):
+    if not path.exists():
+        return []
+    rows = []
+    with path.open() as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                continue
+    return rows
+
+
+def _packet(row: dict) -> dict:
+    return row.get('packet') if isinstance(row.get('packet'), dict) else row
+
+
+def _ts(row: dict):
+    ts = _packet(row).get('ts_ms')
+    return ts if isinstance(ts, int) else None
+
+
+def latest_window(features_path: Path, hours: float, pool: str):
+    rows = read_jsonl(features_path)
+    timestamps = [ts for ts in (_ts(r) for r in rows) if isinstance(ts, int)]
+    if not timestamps:
+        return [], None, None, 20.0
+    end_ms = max(timestamps)
+    start_ms = end_ms - int(float(hours) * 3_600_000)
+    return (
+        list(ticks_from_features(features_path, start_ms, end_ms, pool=pool)),
+        start_ms,
+        end_ms,
+        pool_bin_step(rows, pool),
+    )
+
+
+def pool_bin_step(rows, pool: str) -> float:
+    for row in reversed(rows):
+        derived = (_packet(row).get('derived') or {})
+        for p in derived.get('pools') or []:
+            if not isinstance(p, dict) or p.get('pool') != pool:
+                continue
+            step = _num(p.get('binStep') or p.get('bin_step'))
+            if step and step > 0:
+                return step
+    return 20.0
+
+
+def _usable_ticks(ticks):
+    out = []
+    for t in ticks:
+        ts = t.get('ts_ms')
+        price = _num(t.get('price'))
+        if isinstance(ts, int) and price and price > 0:
+            out.append(dict(t, price=price))
+    return sorted(out, key=lambda t: t['ts_ms'])
+
+
+def _range_for(side: str, entry_price: float, radius: int, bin_step: float):
+    step = 1.0 + float(bin_step) / 10000.0
+    if radius <= 0 or step <= 1.0:
+        return None
+    factor = step ** radius
+    if side == 'two_sided':
+        return entry_price / factor, entry_price * factor
+    if side == 'one_sided_usdc':
+        return entry_price / factor, entry_price / step
+    if side == 'one_sided_hype':
+        return entry_price * step, entry_price * factor
+    return None
+
+
+def plan(ticks, usd, radii, bin_step, window_hours=None):
+    usable = _usable_ticks(ticks)
+    if len(usable) < MIN_TICKS:
+        return {'ok': False, 'reason': 'insufficient_ticks'}
+    if not any((_num(t.get('pool_tvl_usd')) or 0.0) > 0 for t in usable):
+        return {'ok': False, 'reason': 'no_pool_tvl_in_window'}
+    entry_ts = usable[0]['ts_ms']
+    exit_ts = usable[-1]['ts_ms']
+    entry_price = usable[0]['price']
+    span_hours = max((exit_ts - entry_ts) / 3_600_000.0, 0.0)
+    velocity_hours = float(window_hours) if window_hours else span_hours
+    rows = []
+    for radius in radii:
+        radius = int(radius)
+        for side in SIDES:
+            rng = _range_for(side, entry_price, radius, bin_step)
+            if not rng:
+                continue
+            sim = simulate_position(
+                usable, entry_ts, float(usd), side, rng[0], rng[1],
+                exit_ts_ms=exit_ts, cost_per_op_usd=0.0,
+            )
+            inventory_delta = sim['exit_value_usd'] - float(usd)
+            net = inventory_delta + sim['fees_usd']
+            active_pct = (sim['hours_in_range'] / sim['hours_total'] * 100.0) if sim['hours_total'] else 0.0
+            rows.append({
+                'side': side,
+                'radius': radius,
+                'fees_usd': sim['fees_usd'],
+                'inventory_delta_usd': round(inventory_delta, 6),
+                'net_usd': round(net, 6),
+                'active_pct': round(active_pct, 6),
+                'fee_velocity_usd_per_hour': round(sim['fees_usd'] / velocity_hours, 6) if velocity_hours > 0 else 0.0,
+            })
+    rows.sort(key=lambda r: r['net_usd'], reverse=True)
+    return {'ticks': len(usable), 'rows': rows}
+
+
+def parse_radii(value: str):
+    return [int(x) for x in value.split(',') if x.strip()]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--pool', required=True)
+    ap.add_argument('--usd', type=float, required=True)
+    ap.add_argument('--hours', type=float, default=24)
+    ap.add_argument('--radii', default='5,8,12,18,24,30')
+    ap.add_argument('--features', default='history/features.jsonl')
+    args = ap.parse_args()
+
+    ticks, _, _, bin_step = latest_window(ROOT / args.features, args.hours, args.pool)
+    result = plan(ticks, args.usd, parse_radii(args.radii), bin_step, window_hours=args.hours)
+    if result.get('ok') is False:
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    print(json.dumps({
+        'pool': args.pool,
+        'window_hours': args.hours,
+        'ticks': result['ticks'],
+        'rows': result['rows'],
+        'how_to_use': HOW_TO_USE,
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

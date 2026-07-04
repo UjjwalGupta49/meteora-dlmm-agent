@@ -162,7 +162,16 @@ def _pool_tvl_from_derived(derived: dict):
     return max(vals) if vals else None
 
 
-def ticks_from_features(features_path, start_ms, end_ms, position=None):
+def _pool_from_derived(derived: dict, pool: str | None):
+    if not pool:
+        return None
+    for p in derived.get('pools') or []:
+        if isinstance(p, dict) and p.get('pool') == pool:
+            return p
+    return None
+
+
+def ticks_from_features(features_path, start_ms, end_ms, position=None, pool=None):
     path = Path(features_path)
     with path.open() as f:
         for line in f:
@@ -177,16 +186,22 @@ def ticks_from_features(features_path, start_ms, end_ms, position=None):
             if not isinstance(ts, int) or ts < start_ms or ts > end_ms:
                 continue
             derived = packet.get('derived') or {}
+            pools = [p for p in (derived.get('pools') or []) if isinstance(p, dict)]
+            pool_row = _pool_from_derived(derived, pool)
+            if pool and pools and pool_row is None:
+                continue
             fee = derived.get('fee_generation') or {}
             price = _num(derived.get('hype_price_usd') or derived.get('base_price_usd') or row.get('price'))
-            fee_vel = _num(fee.get('fee_velocity_usd_per_hour') or row.get('fee_velocity_usd_per_hour'))
+            pool_fee_vel = _num((pool_row or {}).get('fee_velocity_usd_per_hour'))
+            fee_vel = pool_fee_vel if pool_fee_vel is not None else _num(fee.get('fee_velocity_usd_per_hour') or row.get('fee_velocity_usd_per_hour'))
             if price is None or fee_vel is None:
                 continue
+            pool_tvl = _num((pool_row or {}).get('tvl_usd') or (pool_row or {}).get('pool_tvl_usd'))
             tick = {
                 'ts_ms': ts,
                 'price': price,
                 'fee_velocity_usd_per_hour': fee_vel,
-                'pool_tvl_usd': _num(row.get('pool_tvl_usd')) or _pool_tvl_from_derived(derived),
+                'pool_tvl_usd': pool_tvl or _num(row.get('pool_tvl_usd')) or _pool_tvl_from_derived(derived),
             }
             if position:
                 for p in derived.get('positions') or []:
