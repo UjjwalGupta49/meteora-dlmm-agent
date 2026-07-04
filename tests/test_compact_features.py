@@ -65,6 +65,32 @@ class CompactFeaturesTests(unittest.TestCase):
 
         self.assertIsNone(compact['derived']['pools'][0]['active_bin_depth_usd'])
 
+    def test_strip_packet_keeps_htf_subset(self):
+        compact = strip_packet({
+            'ts_ms': 123,
+            'derived': {
+                'market': {
+                    'htf': {
+                        'coverage_days': 120,
+                        'return_7d_pct': 1.2,
+                        'return_30d_pct': -3.4,
+                        'price_vs_ma50_pct': -5.6,
+                        'drawdown_from_90d_high_pct': -12.3,
+                        'return_90d_pct': -20.0,
+                        'source': 'binance_usdm_futures',
+                    },
+                },
+            },
+        })
+
+        self.assertEqual(compact['derived']['market']['htf'], {
+            'coverage_days': 120,
+            'return_7d_pct': 1.2,
+            'return_30d_pct': -3.4,
+            'price_vs_ma50_pct': -5.6,
+            'drawdown_from_90d_high_pct': -12.3,
+        })
+
 
 if __name__ == '__main__':
     unittest.main()

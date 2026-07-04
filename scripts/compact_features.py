@@ -31,6 +31,10 @@ POSITION_FIELDS = (
     'activeLiquidityEdgePct', 'tokenX_ui', 'tokenY_ui',
     'lowerBinId', 'upperBinId', 'activeBinId',
 )
+HTF_FIELDS = (
+    'coverage_days', 'return_7d_pct', 'return_30d_pct',
+    'price_vs_ma50_pct', 'drawdown_from_90d_high_pct',
+)
 
 
 def active_bin_depth_usd(pool: dict, base_price: float | None) -> float | None:
@@ -72,6 +76,7 @@ def strip_packet(packet: dict) -> dict | None:
                 'macd': {'histogram_delta': (market.get('macd') or {}).get('histogram_delta')},
                 'volume_growth_ratio': market.get('volume_growth_ratio'),
                 'volume_usd_5m': market.get('volume_usd_5m'),
+                'htf': ({k: market['htf'].get(k) for k in HTF_FIELDS} if isinstance(market.get('htf'), dict) else None),
             },
             'pools': [{
                 'pool': p.get('pool'),
