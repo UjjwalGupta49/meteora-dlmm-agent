@@ -100,6 +100,23 @@ class EscalationTests(unittest.TestCase):
             self.assertEqual([r['code'] for r in kept], ['out_of_range'])
             self.assertEqual(suppressed, [])
 
+    def test_flat_entry_review_uses_persistent_interval_backoff(self):
+        reason = {'code': 'flat_entry_review', 'severity': 'low', 'position_count': 0, 'interval_seconds': 3600}
+        policy = {'schema_version': 1, 'cooldown_seconds': 0, 'enabled_conditions': ['flat_entry_review'],
+                  'flat_entry_review_interval_seconds': 3600, 'persistent_cooldown_max_multiplier': 8}
+        state = {}
+        now = 1_000_000_000_000
+        kept, suppressed, state = mw.apply_cooldown([reason], policy, now, state)
+        self.assertEqual([r['code'] for r in kept], ['flat_entry_review'])
+        for cool_s in (3600, 7200, 14400, 28800):
+            kept, suppressed, state = mw.apply_cooldown([reason], policy, now + cool_s * 1000 - 1, state)
+            self.assertEqual(kept, [])
+            self.assertEqual(suppressed[0]['code'], 'flat_entry_review')
+            now += cool_s * 1000
+            kept, suppressed, state = mw.apply_cooldown([reason], policy, now, state)
+            self.assertEqual([r['code'] for r in kept], ['flat_entry_review'])
+            self.assertEqual(suppressed, [])
+
     def test_persistent_streak_resets_after_condition_clears(self):
         reason = {'code': 'out_of_range', 'pool': 'P', 'position': 'A', 'severity': 'high'}
         fp = mw.fingerprint(reason)

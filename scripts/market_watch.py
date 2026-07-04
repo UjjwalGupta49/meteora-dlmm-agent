@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-import argparse, copy, hashlib, json, os, re, shutil, statistics, subprocess, time, urllib.request, urllib.parse
+import argparse, copy, datetime, hashlib, json, os, re, shutil, statistics, subprocess, time, urllib.request, urllib.parse
 from pathlib import Path
 try:
     from market_features import summarize_ohlcv, pct_change, bps_change, now_ms
@@ -20,14 +20,16 @@ UNIVERSE=f'Meteora {PAIR}'
 DEFAULT_POOLS=['ANCx141SujgVdbKz9NTEH8F38qWsnyyXsVju64aU3qLB','6F4rVnmVc1A2QDqpHn5cpQZfXugapFbGZTXEyaakpvVQ','F2BstVuVWqBntH439tz7UXRHDwfCUFsrDzniZ2qjKLRT','DXfnX2oCJAcfBC8A7MB1UamcrT9eeERxWP2RduHkrbN','4vQaxcqAyJFcHXZg8o8XhmibJAwSW3CWDgfuRJUoE7wr']
 FORBIDDEN_ENV={'SOLANA_PRIVATE_KEY_BS58','SOLANA_PRIVATE_KEY_BS64','PRIVATE_KEY','WALLET_PRIVATE_KEY','JUPITER_API_KEY'}
 PUBLIC_ENV_ALLOWLIST={'SOLANA_PUBLIC_KEY','SOLANA_RPC_URL'}
-IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','active_portfolio_review','idle_wallet_capital','claim_fees_due','strategy_recommendation','invalidation_breach'}
+IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','entry_opportunity','active_portfolio_review','idle_wallet_capital','claim_fees_due','strategy_recommendation','invalidation_breach'}
 DEFAULT_MAX_ECON_OOR_HOURS=2.0
 DEFAULT_MIN_POSITION_FEE_VELOCITY_USD_PER_HOUR=0.002
-PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change')
+PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change','flat_entry_review','idle_wallet_capital')
 COOLDOWN_STATE_TTL_MS=24*60*60*1000
 HTF_CACHE_PATH=Path('state/htf_cache.json')
 HTF_REFRESH_MS=60*60*1000
 HTF_STALE_MS=6*60*60*1000
+ENTRY_OPPORTUNITY_DEFAULTS={'entry_opportunity_margin_neutral':1.5,'entry_opportunity_margin_bear':2.5,'entry_opportunity_reference_range_pct':1.2,'entry_opportunity_horizon_hours':6,'entry_opportunity_min_usd':25}
+ACTIVE_PENDING_STATUSES=('built','intent','intent_prepared','building','simulated_ready','sending','submitted','unknown','partial','rebalance_step_pending','rebalance_remove_intent','rebalance_remove_confirmed','rebalance_add_ready','rebalance_add_intent')
 
 def safe_error(value):
     return re.sub(r"https?://[^\s'\"/]+(?:/[^\s'\"]*)?", '[redacted-url]', str(value))
@@ -471,6 +473,7 @@ def validate_policy(policy):
     if unknown: raise ValueError('unknown enabled conditions: '+','.join(sorted(unknown)))
     if int(policy.get('persistent_cooldown_max_multiplier',8) or 8) < 1: raise ValueError('invalid persistent cooldown max multiplier')
     if policy.get('cooldown_seconds',0) < 0: raise ValueError('negative cooldown')
+    for key,value in ENTRY_OPPORTUNITY_DEFAULTS.items(): policy.setdefault(key,value)
     return policy
 
 def load_policy():
@@ -537,6 +540,107 @@ def track_invalidation_breaches(positions, now_ms, limits=None):
 def persist_invalidation_registry(registry):
     if registry is not None: write_json(Path('state/invalidation_registry.json'), registry)
 
+def scheduled_review_guard(packet, limits, external_state=True):
+    d=packet.get('derived') or {}
+    stale=[name for name,src in (packet.get('sources') or {}).items() if not src.get('ok') or src.get('age_seconds',0)>limits.get('max_data_age_seconds',180)]
+    sources_ok=all(src.get('ok') for src in (packet.get('sources') or {}).values()) and not stale
+    dis=d.get('price_source_disagreement_bps')
+    dis_ok=dis is None or dis <= limits.get('max_source_price_disagreement_bps',75)
+    pending_ok=True
+    if external_state:
+        pending,pending_error=load_json_checked(Path('state/pending_transactions.json'), [], expected_type=list, empty_is_error=True, missing_is_error=True)
+        if pending_error:
+            pending_ok=False
+        else:
+            new_pending=[p for p in pending if isinstance(p,dict) and p.get('status') in ACTIVE_PENDING_STATUSES]
+            pending_ok=len([p for p in new_pending if not p.get('manual_review_required')])==0
+    return sources_ok and dis_ok and not d.get('pair_errors') and pending_ok
+
+def _valid_until_ms(value):
+    if value is None: return None
+    if isinstance(value,(int,float)):
+        v=float(value)
+        return v*1000 if v < 10_000_000_000 else v
+    if isinstance(value,str):
+        text=value.strip()
+        if not text: return None
+        try:
+            v=float(text)
+            return v*1000 if v < 10_000_000_000 else v
+        except Exception:
+            pass
+        try:
+            dt=datetime.datetime.fromisoformat(text.replace('Z','+00:00'))
+            if dt.tzinfo is None: dt=dt.replace(tzinfo=datetime.timezone.utc)
+            return dt.timestamp()*1000
+        except Exception:
+            return None
+    return None
+
+def market_posture_regime(now):
+    posture=load_json(Path('research/market_posture.json'), {})
+    if not isinstance(posture,dict): return None
+    valid_until=_valid_until_ms(posture.get('valid_until_ms') or posture.get('valid_until') or posture.get('expires_at_ms') or posture.get('expires_at'))
+    if valid_until is None or valid_until < now: return None
+    nested=posture.get('posture') if isinstance(posture.get('posture'),dict) else {}
+    regime=posture.get('regime') or posture.get('market_regime') or nested.get('regime')
+    return str(regime).strip().lower() if regime is not None else None
+
+def entry_opportunity_margin(policy, now):
+    regime=market_posture_regime(now)
+    if regime == 'bear': return _float(policy.get('entry_opportunity_margin_bear'), 2.5), 'bear'
+    return _float(policy.get('entry_opportunity_margin_neutral'), 1.5), 'neutral'
+
+def entry_opportunity_reason(packet, policy, limits, now):
+    d=packet.get('derived') or {}; wallet=(d.get('wallet') or {}).get('usdc_balance')
+    if wallet is None: return None
+    idle_usd=_float(wallet, 0.0); max_usd=_float(limits.get('max_usd_per_position'), 250.0)
+    if idle_usd <= 0 or max_usd <= 0: return None
+    candidate_usd=min(idle_usd, max_usd)
+    min_usd=_float(policy.get('entry_opportunity_min_usd'), ENTRY_OPPORTUNITY_DEFAULTS['entry_opportunity_min_usd'])
+    if candidate_usd < min_usd: return None
+    ref_pct=_float(policy.get('entry_opportunity_reference_range_pct'), ENTRY_OPPORTUNITY_DEFAULTS['entry_opportunity_reference_range_pct'])
+    horizon=_float(policy.get('entry_opportunity_horizon_hours'), ENTRY_OPPORTUNITY_DEFAULTS['entry_opportunity_horizon_hours'])
+    if ref_pct <= 0 or horizon <= 0: return None
+    best=None
+    for pool in d.get('pools') or []:
+        if not pool.get('pair_ok'): continue
+        fee_velocity=_float(pool.get('fee_velocity_usd_per_hour'), 0.0); depth=_float(pool.get('active_bin_depth_usd'), 0.0); bin_step=_float(pool.get('binStep'), 0.0)
+        if fee_velocity <= 0 or depth <= 0 or bin_step <= 0: continue
+        width_bins=max(1, round(ref_pct*100.0/bin_step))*2+1
+        pos_per_bin=candidate_usd/width_bins
+        expected_fee_h=fee_velocity*pos_per_bin/(depth+pos_per_bin)
+        row={'pool':pool.get('pool'),'fee_velocity_usd_per_hour':fee_velocity,'active_bin_depth_usd':depth,'binStep':bin_step,'width_bins':width_bins,'pos_per_bin':pos_per_bin,'expected_fee_h':expected_fee_h}
+        if best is None or row['expected_fee_h'] > best['expected_fee_h']: best=row
+    if not best: return None
+    htf=(d.get('market') or {}).get('htf') or {}
+    return_7d=_float(htf.get('return_7d_pct'), None) if isinstance(htf,dict) else 0.0
+    if return_7d is None: return_7d=0.0
+    drift_h=candidate_usd*max(0.0, -(return_7d/100.0))/(7*24)
+    margin, posture_regime=entry_opportunity_margin(policy, now)
+    expected_net=(best['expected_fee_h']-drift_h)*horizon
+    required=0.88*margin
+    if expected_net < required: return None
+    return {'code':'entry_opportunity','severity':'medium','pool':best['pool'],'candidate_usd':round(candidate_usd,2),'idle_usd':round(idle_usd,2),'expected_fee_h':round(best['expected_fee_h'],6),'drift_h':round(drift_h,6),'margin':round(margin,6),'horizon_hours':round(horizon,6),'expected_net_usd':round(expected_net,6),'required_net_usd':round(required,6),'reference_range_pct':round(ref_pct,6),'width_bins':best['width_bins'],'pos_per_bin':round(best['pos_per_bin'],6),'active_bin_depth_usd':round(best['active_bin_depth_usd'],2),'fee_velocity_usd_per_hour':round(best['fee_velocity_usd_per_hour'],6),'posture_regime':posture_regime}
+
+def track_entry_opportunity(reason, now_ms_, state):
+    state=dict(state) if isinstance(state,dict) else {}; changed=False
+    since=_int_or_none(state.get('entry_opportunity_since_ms'))
+    if reason:
+        if since is None:
+            state['entry_opportunity_since_ms']=now_ms_; changed=True
+            return [], state
+        if now_ms_ > since:
+            out=dict(reason); out['entry_opportunity_since_ms']=since
+            return [out], None
+        return [], None
+    if since is not None:
+        state.pop('entry_opportunity_since_ms', None); changed=True
+    return [], state if changed else None
+
+def persist_wake_condition_state(state):
+    if state is not None: write_json(Path('state/wake_condition_state.json'), state)
+
 def raw_reasons(packet, policy, limits, now=None, external_state=True):
     reasons=[]; enabled=set(policy.get('enabled_conditions',[])); d=packet.get('derived') or {}
     if external_state and (ROOT/limits.get('emergency_stop_path','state/emergency_stop')).exists() and 'emergency_stop' in enabled: reasons.append({'code':'emergency_stop','severity':'critical','cooldown_exempt':True})
@@ -549,7 +653,7 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
     if external_state:
         pending,pending_error=load_json_checked(Path('state/pending_transactions.json'), [], expected_type=list, empty_is_error=True, missing_is_error=True)
         if pending_error: reasons.append({'code':'malformed_pending_transactions','severity':'critical','cooldown_exempt':True})
-        new_pending=[p for p in pending if isinstance(p,dict) and p.get('status') in ('built','intent','intent_prepared','building','simulated_ready','sending','submitted','unknown','partial','rebalance_step_pending','rebalance_remove_intent','rebalance_remove_confirmed','rebalance_add_ready','rebalance_add_intent')]
+        new_pending=[p for p in pending if isinstance(p,dict) and p.get('status') in ACTIVE_PENDING_STATUSES]
         active_pending_count=len([p for p in new_pending if not p.get('manual_review_required')])
         # manual_review_required pendings still raise the pending_transaction wake
         # (awareness) but no longer suppress scheduled reviews or entries: a stuck
@@ -655,7 +759,14 @@ def persist_cooldown_state(state):
     if state is not None: write_json(Path('state/wake_cooldowns.json'), state)
 
 def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
-    now=now_ms(); registry_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
+    now=now_ms(); registry_state=None; wake_condition_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
+    if 'entry_opportunity' in set(policy.get('enabled_conditions') or []):
+        entry_reason=entry_opportunity_reason(packet, policy, limits, now) if scheduled_review_guard(packet, limits, external_state=external_state) else None
+        tick_ms=now if external_state else int(packet.get('ts_ms') or now)
+        state=load_json(Path('state/wake_condition_state.json'), {}) if external_state else policy.get('_transient_wake_condition_state', {})
+        entry_reasons, wake_condition_state=track_entry_opportunity(entry_reason, tick_ms, state)
+        reasons.extend(entry_reasons)
+        if not external_state and wake_condition_state is not None: policy['_transient_wake_condition_state']=wake_condition_state
     if external_state and 'invalidation_breach' in set(policy.get('enabled_conditions') or []):
         breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now, limits)
         reasons.extend(breach_reasons)
@@ -665,6 +776,7 @@ def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
     wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
     if cooldown_state is not None: wake['_cooldown_state']=cooldown_state
     if registry_state is not None: wake['_invalidation_registry_state']=registry_state
+    if wake_condition_state is not None and external_state: wake['_wake_condition_state']=wake_condition_state
     return wake
 
 def collect_once():
@@ -680,7 +792,7 @@ def collect_once():
         write_json(Path('state/open_positions.json'), packet['derived'].get('positions') or []); write_json(Path('state/position_sync_status.json'), {'status':'synced','ts_ms':packet['ts_ms'],'count':len(packet['derived'].get('positions') or [])})
     else:
         write_json(Path('state/position_sync_status.json'), {'status':'unknown_block_exposure_increase','ts_ms':packet['ts_ms'],'reason':sources['meteora'].get('error') or sources['rpc_wallet_public'].get('error') or packet['derived'].get('pair_errors')})
-    wake=evaluate(packet, policy, limits); cooldown_state=wake.pop('_cooldown_state', None); invalidation_registry_state=wake.pop('_invalidation_registry_state', None); write_json(Path('state/latest_market_packet.json'), packet); write_json(Path('state/latest_wake_evaluation.json'), wake); append_jsonl(Path('history/market_snapshots.jsonl'), {'packet':packet,'wake':wake}); persist_cooldown_state(cooldown_state); persist_invalidation_registry(invalidation_registry_state); mark_close_events_seen(packet['derived'].get('close_event_ids') or []); return packet,wake
+    wake=evaluate(packet, policy, limits); cooldown_state=wake.pop('_cooldown_state', None); invalidation_registry_state=wake.pop('_invalidation_registry_state', None); wake_condition_state=wake.pop('_wake_condition_state', None); write_json(Path('state/latest_market_packet.json'), packet); write_json(Path('state/latest_wake_evaluation.json'), wake); append_jsonl(Path('history/market_snapshots.jsonl'), {'packet':packet,'wake':wake}); persist_cooldown_state(cooldown_state); persist_invalidation_registry(invalidation_registry_state); persist_wake_condition_state(wake_condition_state); mark_close_events_seen(packet['derived'].get('close_event_ids') or []); return packet,wake
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('--once',action='store_true'); ap.add_argument('--print-summary',action='store_true'); args=ap.parse_args(); packet,wake=collect_once()
