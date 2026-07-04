@@ -150,16 +150,16 @@ def vol_regime(rows):
     if current is None or pct is None:
         return {}
     if pct <= 33:
-        label, radius = 'calm', [5, 10, 15]
+        label, range_pcts = 'calm', [0.6, 1.2, 1.8]
     elif pct <= 66:
-        label, radius = 'normal', [12, 18, 24]
+        label, range_pcts = 'normal', [1.2, 2.4, 3.6]
     else:
-        label, radius = 'volatile', [22, 28, 34]
+        label, range_pcts = 'volatile', [2.4, 3.6, 4.8]
     return {'current_1h_vol_5m_bps': round(current, 2),
             'percentile_vs_72h': pct,
             'regime': label,
-            'suggested_bin_radius_candidates': radius,
-            'note': 'Width expresses the thesis: stable price -> concentrate (narrow), expected movement -> widen. Heuristic evidence, not a rule; executor gates and live context decide.'}
+            'suggested_price_range_pct_candidates': range_pcts,
+            'note': 'Width candidates are ± price-range percent; convert per pool via radius = round(pct * 100 / binStep). Narrow concentrates (more fees per dollar, exits sooner), wide survives movement. Heuristic evidence, not a rule; executor gates and live context decide.'}
 
 
 def trend_regime_now(horizons):

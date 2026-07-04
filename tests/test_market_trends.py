@@ -28,13 +28,13 @@ class TrendsTests(unittest.TestCase):
         self.assertAlmostEqual(mt.trend_ratio(vals), 4.0)
         self.assertIsNone(mt.trend_ratio([1.0, 2.0]))
 
-    def test_vol_regime_percentile_and_radius(self):
+    def test_vol_regime_percentile_and_width_candidates(self):
         # 60 calm snapshots then 24 wild ones -> current regime should be volatile.
         specs = [(100.0, 5.0 if i % 2 else -5.0, 100.0) for i in range(60)]
         specs += [(100.0, 80.0 if i % 2 else -80.0, 100.0) for i in range(24)]
         regime = mt.vol_regime(rows_from(specs))
         self.assertEqual(regime['regime'], 'volatile')
-        self.assertEqual(regime['suggested_bin_radius_candidates'], [22, 28, 34])
+        self.assertEqual(regime['suggested_price_range_pct_candidates'], [2.4, 3.6, 4.8])
         # And a calm tail must read calm/normal, never volatile.
         specs2 = [(100.0, 80.0 if i % 2 else -80.0, 100.0) for i in range(24)]
         specs2 += [(100.0, 1.0 if i % 2 else -1.0, 100.0) for i in range(60)]
