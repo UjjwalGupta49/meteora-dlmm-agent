@@ -122,11 +122,11 @@
         }
       ],
       "range_policy": {
-        "bin_radius_allowed_range": {
-          "max": 34,
-          "min": 1
+        "price_range_pct_allowed": {
+          "min": 0.1,
+          "max": 7.0
         },
-        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
         "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
         "notes": "Choose wallet-fundable amounts up to $250 per position. One-sided USDC/HYPE entries are allowed. If a neutral or target inventory mix is desired, the agent may first use Jupiter swap capability for the same HYPE/USDC mints, then enter with the resulting wallet-fundable amounts. Do not force swaps; decide explicitly. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
         "strategy_type": "SpotBalanced",
@@ -206,11 +206,11 @@
         }
       ],
       "range_policy": {
-        "bin_radius_allowed_range": {
-          "max": 34,
-          "min": 1
+        "price_range_pct_allowed": {
+          "min": 0.1,
+          "max": 7.0
         },
-        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
         "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
         "notes": "Prefer enough width to avoid immediate out-of-range churn; exact bins must come from live Meteora pool state. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
         "style": "moderate_width_centered_near_active_bin",
@@ -292,11 +292,11 @@
         }
       ],
       "range_policy": {
-        "bin_radius_allowed_range": {
-          "max": 34,
-          "min": 1
+        "price_range_pct_allowed": {
+          "min": 0.1,
+          "max": 7.0
         },
-        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
         "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
         "notes": "If used, prefer smaller size and wider range than momentum entries because thesis accepts recent weakness. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
         "style": "small_size_wider_downside_tolerant_range",
@@ -347,7 +347,7 @@
         }
       ],
       "range_policy": {
-        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
         "strategy_type": "SpotBalanced"
       },
       "sizing": {
@@ -401,7 +401,7 @@
         }
       ],
       "range_policy": {
-        "bin_radius_decision": "Use one-sided X (HYPE) only with bins strictly above the active bin; the entry must set explicit min/max bins above active price rather than a symmetric default. Width expresses expected rally magnitude: use research/market_trends.json volatility_regime_now evidence plus 6h/24h trend returns, and record the chosen radius or min/max bins. There is no default width.",
+        "bin_radius_decision": "Use one-sided X (HYPE) only with bins strictly above the active bin; the entry must set explicit min/max bins above active price rather than a symmetric default. Width expresses expected rally magnitude: use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates evidence, converting per pool with radius = round(pct * 100 / binStep), plus 6h/24h trend returns, and record the chosen radius or min/max bins. There is no default width.",
         "strategy_type": "SpotBalanced"
       },
       "sizing": {
@@ -443,7 +443,7 @@
         }
       ],
       "range_policy": {
-        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now as evidence and record the chosen radius and the reason in the decision log. There is no default width.",
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
         "strategy_type": "BidAsk"
       },
       "sizing": {
