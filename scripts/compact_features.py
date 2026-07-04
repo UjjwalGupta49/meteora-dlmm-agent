@@ -4,7 +4,7 @@
 Each full market packet is ~27KB; the learning consumers (position ledger,
 market trends, feature lab) read ~2% of it. This script strips a packet down
 to exactly the fields those consumers use — keeping the SAME schema shape
-(packet.derived.market / fee_generation / positions) so consumers work
+(packet.derived.market / pools / fee_generation / positions) so consumers work
 unchanged — and appends it to history/features.jsonl (~500x smaller).
 
 Modes:
@@ -55,6 +55,12 @@ def strip_packet(packet: dict) -> dict | None:
                 'volume_growth_ratio': market.get('volume_growth_ratio'),
                 'volume_usd_5m': market.get('volume_usd_5m'),
             },
+            'pools': [{
+                'pool': p.get('pool'),
+                'tvl_usd': p.get('tvl_usd'),
+                'fee_velocity_usd_per_hour': p.get('fee_velocity_usd_per_hour'),
+                'binStep': p.get('binStep'),
+            } for p in derived.get('pools') or []],
             'fee_generation': {
                 'fee_velocity_usd_per_hour': fee.get('fee_velocity_usd_per_hour'),
                 'fee_velocity_change_pct': fee.get('fee_velocity_change_pct'),
