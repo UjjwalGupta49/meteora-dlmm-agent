@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "owner": "meteoratrader",
+  "editable_by_reflection": true,
+  "note": "Agent-owned sizing policy: reflection may tune values ONLY with >=3 graded positions of evidence, journaled. trading_limits.json remains the user-owned outer backstop.",
+  "kelly_fraction": 0.35,
+  "max_position_fraction_of_equity": 0.35,
+  "deployment_max_fraction": 0.85,
+  "marginal_hurdle": 0.5,
+  "min_position_usd": 25,
+  "il_estimate_mode": "planner_inventory_delta"
+}
