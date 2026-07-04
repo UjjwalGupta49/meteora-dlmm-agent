@@ -19,7 +19,8 @@ HOW_TO_USE = (
     "— never equal radius across different bin steps. "
     "Rows are replay forecasts only — large width_bins (especially on small bin-step pools) may exceed the on-chain per-position width cap; the executor simulation is the arbiter (InvalidPositionWidth/InvalidRealloc), and a rejection at one width says nothing about narrower widths. "
     "Fee share is concentration-aware where bin-depth history exists (see fee_model_coverage_pct per row); rows with low coverage fall back to pool-TVL share physics, which understates concentrated positions — prefer comparisons where coverage is high. "
-    "With --hours as a comma list, blended_rows joins windows at equal (side, price_range_pct) and ranks by blended net — the top on-chain-feasible blended row is the default entry shape; deviations need a journaled reason."
+    "With --hours as a comma list, blended_rows joins windows at equal (side, price_range_pct) and ranks by blended net — the top on-chain-feasible blended row is the default entry shape; deviations need a journaled reason. "
+    "size_curve (with --usd-sweep) shows how the marginal dollar's fee yield decays against active-bin depth at the side's best shape; max_economic_usd is the largest swept size whose marginal yield still clears --marginal-hurdle of the first-dollar yield — sizes beyond it buy fee dilution, not fees."
 )
 
 
@@ -157,6 +158,16 @@ def parse_range_pcts(value: str):
     return [float(x) for x in value.split(',') if x.strip()]
 
 
+def parse_usd_sweep(value: str):
+    try:
+        sizes = [float(x) for x in value.split(',') if x.strip()]
+    except ValueError:
+        raise ValueError('--usd-sweep must be a comma list of positive numbers')
+    if not sizes or any(size <= 0 for size in sizes):
+        raise ValueError('--usd-sweep must be a comma list of positive numbers')
+    return sorted(set(sizes))
+
+
 def radii_for_range_pcts(pcts, bin_step):
     radii = [max(1, round(float(pct) * 100.0 / float(bin_step))) for pct in pcts]
     return list(dict.fromkeys(radii))
@@ -198,6 +209,89 @@ def blend_rows(window_rows):
     return out
 
 
+def _shape_fee_velocity(ticks, usd, side, radius, bin_step, window_hours=None):
+    usable = _usable_ticks(ticks)
+    if len(usable) < MIN_TICKS:
+        return 0.0
+    entry_ts = usable[0]['ts_ms']
+    exit_ts = usable[-1]['ts_ms']
+    entry_price = usable[0]['price']
+    rng = _range_for(side, entry_price, int(radius), bin_step)
+    if not rng:
+        return 0.0
+    span_hours = max((exit_ts - entry_ts) / 3_600_000.0, 0.0)
+    velocity_hours = float(window_hours) if window_hours else span_hours
+    if velocity_hours <= 0:
+        return 0.0
+    sim = simulate_position(
+        usable, entry_ts, float(usd), side, rng[0], rng[1],
+        exit_ts_ms=exit_ts, cost_per_op_usd=0.0, width_bins=_width_bins_for(side, int(radius)),
+    )
+    return round(sim['fees_usd'] / velocity_hours, 6)
+
+
+def _top_rows_by_side(rows, rank_key):
+    out = {}
+    for row in rows:
+        side = row.get('side')
+        if side is None:
+            continue
+        if side not in out or row.get(rank_key, float('-inf')) > out[side].get(rank_key, float('-inf')):
+            out[side] = row
+    return out
+
+
+def _size_curve_points(usd_sweep, velocities):
+    points = []
+    prev_usd = None
+    prev_velocity = None
+    for usd, velocity in zip(usd_sweep, velocities):
+        velocity_per_dollar = round(velocity / usd, 12)
+        if prev_usd is None:
+            marginal = velocity_per_dollar
+        else:
+            marginal = round((velocity - prev_velocity) / (usd - prev_usd), 12)
+        points.append({
+            'usd': usd,
+            'fee_velocity_usd_per_hour': velocity,
+            'velocity_per_dollar': velocity_per_dollar,
+            'marginal_velocity_per_dollar': marginal,
+        })
+        prev_usd = usd
+        prev_velocity = velocity
+    return points
+
+
+def _max_economic_usd(points, marginal_hurdle):
+    threshold = float(marginal_hurdle) * points[0]['velocity_per_dollar']
+    passing = [p['usd'] for p in points if p['marginal_velocity_per_dollar'] >= threshold]
+    return max(passing) if passing else points[0]['usd']
+
+
+def size_curve_for_rows(rows, rank_key, window_specs, usd_sweep, marginal_hurdle):
+    curves = {}
+    for side, row in _top_rows_by_side(rows, rank_key).items():
+        radius = int(row['radius'])
+        velocities = []
+        for usd in usd_sweep:
+            per_window = [
+                _shape_fee_velocity(spec['ticks'], usd, side, radius, spec['bin_step'], spec['hours'])
+                for spec in window_specs
+            ]
+            velocities.append(round(sum(per_window) / len(per_window), 6) if per_window else 0.0)
+        points = _size_curve_points(usd_sweep, velocities)
+        curves[side] = {
+            'shape': {
+                'radius': radius,
+                'price_range_pct': row['price_range_pct'],
+                'width_bins': row['width_bins'],
+            },
+            'points': points,
+            'max_economic_usd': _max_economic_usd(points, marginal_hurdle),
+        }
+    return curves
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--pool', required=True)
@@ -205,6 +299,8 @@ def main() -> int:
     ap.add_argument('--hours', default=24)
     ap.add_argument('--radii')
     ap.add_argument('--range-pcts', default='1.2,2.4,3.6,4.8,6.0')
+    ap.add_argument('--usd-sweep')
+    ap.add_argument('--marginal-hurdle', type=float, default=0.5)
     ap.add_argument('--features', default='history/features.jsonl')
     args = ap.parse_args()
 
@@ -215,6 +311,12 @@ def main() -> int:
         ap.error('--hours must be a number or comma list of numbers')
     if not parsed_hours:
         ap.error('--hours must be a number or comma list of numbers')
+    usd_sweep = None
+    if args.usd_sweep is not None:
+        try:
+            usd_sweep = parse_usd_sweep(args.usd_sweep)
+        except ValueError as exc:
+            ap.error(str(exc))
 
     if len(parsed_hours) == 1:
         hours = args.hours if not isinstance(args.hours, str) else parsed_hours[0]
@@ -228,18 +330,26 @@ def main() -> int:
         if result.get('ok') is False:
             print(json.dumps(result, sort_keys=True))
             return 0
-        print(json.dumps({
+        payload = {
             'pool': args.pool,
             'window_hours': hours,
             'ticks': result['ticks'],
             'rows': result['rows'],
             'how_to_use': HOW_TO_USE,
-        }, sort_keys=True))
+        }
+        if usd_sweep is not None:
+            payload['size_curve'] = size_curve_for_rows(
+                result['rows'], 'net_usd',
+                [{'ticks': ticks, 'bin_step': bin_step, 'hours': hours}],
+                usd_sweep, args.marginal_hurdle,
+            )
+        print(json.dumps(payload, sort_keys=True))
         return 0
 
     features_path = ROOT / args.features
     windows = {}
     window_rows = {}
+    window_specs = []
     radii = parse_radii(args.radii) if args.radii is not None else None
     for label, hours in zip(hour_tokens, parsed_hours):
         ticks, _, _, bin_step = latest_window(features_path, hours, args.pool)
@@ -248,12 +358,19 @@ def main() -> int:
         result = plan(ticks, args.usd, radii, bin_step, window_hours=hours)
         windows[label] = result
         window_rows[label] = result.get('rows', [])
-    print(json.dumps({
+        window_specs.append({'ticks': ticks, 'bin_step': bin_step, 'hours': hours})
+    blended = blend_rows(window_rows)
+    payload = {
         'pool': args.pool,
         'windows': windows,
-        'blended_rows': blend_rows(window_rows),
+        'blended_rows': blended,
         'how_to_use': HOW_TO_USE,
-    }, sort_keys=True))
+    }
+    if usd_sweep is not None:
+        payload['size_curve'] = size_curve_for_rows(
+            blended, 'blended_net_usd', window_specs, usd_sweep, args.marginal_hurdle,
+        )
+    print(json.dumps(payload, sort_keys=True))
     return 0
 
 

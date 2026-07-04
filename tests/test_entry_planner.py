@@ -113,6 +113,54 @@ class EntryPlannerTests(unittest.TestCase):
                     self.assertEqual(entry_planner.main(), 0)
         self.assertEqual(json.loads(buf.getvalue()), expected)
 
+    def test_cli_without_usd_sweep_has_no_size_curve(self):
+        ticks = [tick(i, 100.0 * (1.002 ** i)) for i in range(24)]
+        with patch.object(entry_planner, 'latest_window', return_value=(ticks, None, None, 20.0)):
+            with patch.object(sys, 'argv', ['entry_planner.py', '--pool', 'POOL', '--usd', '100', '--radii', '12']):
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    self.assertEqual(entry_planner.main(), 0)
+        self.assertNotIn('size_curve', json.loads(buf.getvalue()))
+
+    def test_size_curve_declines_with_shallow_active_bin_depth(self):
+        ticks = [tick(i, 100.0, fee=100.0, active_bin_depth=500.0) for i in range(13)]
+        sweep = [100.0, 400.0, 1600.0]
+        curve = entry_planner.size_curve_for_rows(
+            [planner_row('two_sided', 0.2, net=1.0, velocity=0.0, radius=1)],
+            'net_usd',
+            [{'ticks': ticks, 'bin_step': 20.0, 'hours': 12.0}],
+            sweep,
+            0.5,
+        )['two_sided']
+
+        points = curve['points']
+        self.assertGreater(points[0]['velocity_per_dollar'], points[1]['velocity_per_dollar'])
+        self.assertGreater(points[1]['velocity_per_dollar'], points[2]['velocity_per_dollar'])
+
+        expected_velocities = [round(100.0 * usd / (1500.0 + usd), 6) for usd in sweep]
+        expected_marginals = [
+            round(expected_velocities[0] / sweep[0], 12),
+            round((expected_velocities[1] - expected_velocities[0]) / (sweep[1] - sweep[0]), 12),
+            round((expected_velocities[2] - expected_velocities[1]) / (sweep[2] - sweep[1]), 12),
+        ]
+        self.assertEqual([p['fee_velocity_usd_per_hour'] for p in points], expected_velocities)
+        self.assertEqual([p['marginal_velocity_per_dollar'] for p in points], expected_marginals)
+        self.assertEqual(curve['max_economic_usd'], 400.0)
+
+    def test_size_curve_stays_flat_with_deep_active_bin_depth(self):
+        ticks = [tick(i, 100.0, fee=1_000_000.0, active_bin_depth=1e9) for i in range(13)]
+        curve = entry_planner.size_curve_for_rows(
+            [planner_row('two_sided', 0.2, net=1.0, velocity=0.0, radius=1)],
+            'net_usd',
+            [{'ticks': ticks, 'bin_step': 20.0, 'hours': 12.0}],
+            [100.0, 400.0, 1600.0],
+            0.5,
+        )['two_sided']
+
+        points = curve['points']
+        self.assertAlmostEqual(points[0]['velocity_per_dollar'], points[-1]['velocity_per_dollar'], places=8)
+        self.assertEqual(curve['max_economic_usd'], 1600.0)
+
     def test_blend_rows_joins_equal_side_and_range(self):
         rows = blend_rows({
             '24': [
