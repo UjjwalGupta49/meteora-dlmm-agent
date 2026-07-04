@@ -2,6 +2,10 @@
   "allow_submit": true,
   "editable_by_reflection": false,
   "emergency_stop_path": "state/emergency_stop",
+  "invalidation_enforcement": {
+    "after_multiple": 4,
+    "enabled": true
+  },
   "market_data": {
     "binance_market": "futures_usdm",
     "binance_symbol": "HYPEUSDT",
