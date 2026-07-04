@@ -1,3 +1,5 @@
+> **APPLICABILITY WARNING (2026-07-04):** This digest was synthesized from memecoin-launch LP community threads ("LP Army"). For the live agent — a single verified pair configured in `config/trading_limits.json` — ONLY the DLMM shape mechanics apply (Spot/Curve/Bid-Ask trade-offs, OOR decision trees, fee-vs-volume sanity checks). The token-safety gates, play-type volume tables, launch-phase tactics, and the "always prefer the highest-TVL pool" doctrine do NOT apply and must never be cited as entry, venue, or sizing authority. The capital-posture doctrine in `.hermes.md` outranks everything in this file.
+
 # Meteora DLMM Strategy Digest
 
 Compact tactical reference for the heartbeat agent. Synthesized from 353 LP Army community strategy files.
