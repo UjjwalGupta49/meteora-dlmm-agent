@@ -86,6 +86,7 @@ Decision-log requirements for learning:
 - Before any enter/rebalance, run `python3 sim/entry_planner.py --pool <pool> --usd <usd>` and derive `prediction_check` from the chosen row's fee velocity, adjusted for current vs window conditions if that adjustment is stated in rationale.
 - A prediction identical to an open position's registered prediction is rejected by the journal; make the forecast specific to this entry.
 - Judge open positions primarily on position_fee_velocity and active-at-bin status, not pool-level fee velocity. Pool fee velocity is opportunity context; it is not evidence that OUR positions are earning.
+- Venue choice for any enter/add must cite `fee_generation.best_per_dollar_pool` vs `top_fee_pool` from the wake context — fee-per-dollar-of-TVL is the venue number; absolute pool fee velocity is context only (doctrine rule).
 
 Strategy menu: the enabled strategy set lives in config/strategy_registry.json — choose per entry from live evidence (trends regime, scorecard outcomes, coverage gaps) and tag the decision with the strategy_id; underexplored strategies have extra learning value within the ~25% exploration budget and at reduced size when gates are clean.
 
