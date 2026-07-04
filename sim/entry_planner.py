@@ -17,7 +17,8 @@ HOW_TO_USE = (
     "fee_velocity_usd_per_hour as prediction_check for the entry. "
     "Cross-pool comparisons must compare rows at equal price_range_pct "
     "— never equal radius across different bin steps. "
-    "Rows are replay forecasts only — large width_bins (especially on small bin-step pools) may exceed the on-chain per-position width cap; the executor simulation is the arbiter (InvalidPositionWidth/InvalidRealloc), and a rejection at one width says nothing about narrower widths."
+    "Rows are replay forecasts only — large width_bins (especially on small bin-step pools) may exceed the on-chain per-position width cap; the executor simulation is the arbiter (InvalidPositionWidth/InvalidRealloc), and a rejection at one width says nothing about narrower widths. "
+    "Fee share is concentration-aware where bin-depth history exists (see fee_model_coverage_pct per row); rows with low coverage fall back to pool-TVL share physics, which understates concentrated positions — prefer comparisons where coverage is high."
 )
 
 
@@ -100,6 +101,10 @@ def _range_for(side: str, entry_price: float, radius: int, bin_step: float):
     return None
 
 
+def _width_bins_for(side: str, radius: int) -> int:
+    return 2 * radius + 1 if side == 'two_sided' else radius
+
+
 def plan(ticks, usd, radii, bin_step, window_hours=None):
     usable = _usable_ticks(ticks)
     if len(usable) < MIN_TICKS:
@@ -118,22 +123,25 @@ def plan(ticks, usd, radii, bin_step, window_hours=None):
             rng = _range_for(side, entry_price, radius, bin_step)
             if not rng:
                 continue
+            width_bins = _width_bins_for(side, radius)
             sim = simulate_position(
                 usable, entry_ts, float(usd), side, rng[0], rng[1],
-                exit_ts_ms=exit_ts, cost_per_op_usd=0.0,
+                exit_ts_ms=exit_ts, cost_per_op_usd=0.0, width_bins=width_bins,
             )
             inventory_delta = sim['exit_value_usd'] - float(usd)
             net = inventory_delta + sim['fees_usd']
             active_pct = (sim['hours_in_range'] / sim['hours_total'] * 100.0) if sim['hours_total'] else 0.0
+            fee_model_ticks = sim['fee_model_bin_ticks'] + sim['fee_model_tvl_ticks']
             rows.append({
                 'side': side,
                 'radius': radius,
-                'width_bins': 2 * radius + 1,
+                'width_bins': width_bins,
                 'price_range_pct': round(radius * float(bin_step) / 100.0, 4),
                 'fees_usd': sim['fees_usd'],
                 'inventory_delta_usd': round(inventory_delta, 6),
                 'net_usd': round(net, 6),
                 'active_pct': round(active_pct, 6),
+                'fee_model_coverage_pct': round(sim['fee_model_bin_ticks'] / fee_model_ticks * 100.0, 1) if fee_model_ticks else 0.0,
                 'fee_velocity_usd_per_hour': round(sim['fees_usd'] / velocity_hours, 6) if velocity_hours > 0 else 0.0,
             })
     rows.sort(key=lambda r: r['net_usd'], reverse=True)

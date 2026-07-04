@@ -67,6 +67,15 @@ def position_range_from_snapshot(snapshot, bin_step: float):
     )
 
 
+def position_width_from_snapshot(snapshot):
+    _, _, pos = snapshot
+    lower = pos.get('lowerBinId')
+    upper = pos.get('upperBinId')
+    if not all(isinstance(v, int) for v in (lower, upper)) or upper < lower:
+        return None
+    return upper - lower + 1
+
+
 def usable_closed_rows(ledger):
     for row in ledger:
         if row.get('status') != 'closed':
@@ -105,6 +114,7 @@ def main() -> int:
         if not rng:
             skipped.append({'position': row.get('position'), 'reason': 'missing_bin_snapshot'})
             continue
+        width_bins = position_width_from_snapshot(snap)
         ticks = []
         for t in ticks_from_features(features_path, start, end, position=row['position']):
             if not t.get('pool_tvl_usd'):
@@ -113,7 +123,8 @@ def main() -> int:
             ticks.append(t)
         sim = simulate_position(ticks, start, row['entry_value_usd'], row['side_at_entry'],
                                 rng[0], rng[1], exit_ts_ms=end,
-                                cost_per_op_usd=args.cost_per_op_usd)
+                                cost_per_op_usd=args.cost_per_op_usd,
+                                width_bins=width_bins)
         observed = float(row.get('fees_observed_usd') or 0.0)
         ratio = sim['fees_usd'] / observed if observed > 0 else None
         if ratio is not None:
