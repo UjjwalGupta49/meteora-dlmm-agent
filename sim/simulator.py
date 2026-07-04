@@ -6,13 +6,14 @@ Simplifications, all deliberate:
   module never interpolates prices, fabricates missing ticks, or calls live
   market data.
 - Each tick's market state applies until the next recorded tick. Fee accrual
-  uses pool_fee_velocity_usd_per_hour * (position_value / pool_tvl) * dt_hours,
-  and only when the tick price is inside the position's price range. If a tick
-  carries active=False/True from a recorded real position, fees also require
-  active=True; ticks without that field fall back to the price-range check
-  alone for counterfactual positions. In this micro-sim, position_value for fee
-  share is the deployed entry_value_usd, matching the passive LP benchmark's
-  fee physics.
+  uses active-bin depth share when width_bins and active_bin_depth_usd exist,
+  otherwise pool_fee_velocity_usd_per_hour * (position_value / pool_tvl) *
+  dt_hours, and only when the tick price is inside the position's price range.
+  If a tick carries active=False/True from a recorded real position, fees also
+  require active=True; ticks without that field fall back to the price-range
+  check alone for counterfactual positions. In this micro-sim, position_value
+  for fee share is the deployed entry_value_usd, matching the passive LP
+  benchmark's fee physics.
 - pool_tvl_usd is expected on each pre-extracted tick. The ledger validator can
   fill a constant --pool-tvl when feature rows do not carry TVL.
 - Inventory marks are deterministic proxies, not DLMM accounting: two_sided
@@ -98,6 +99,7 @@ def _clean_ticks(ticks: Iterable[dict], entry_ts_ms: int, exit_ts_ms: int | None
             'price': price,
             'fee_velocity_usd_per_hour': _num(t.get('fee_velocity_usd_per_hour')) or 0.0,
             'pool_tvl_usd': _num(t.get('pool_tvl_usd')),
+            'active_bin_depth_usd': _num(t.get('active_bin_depth_usd')),
         }
         if 'active' in t:
             cleaned['active'] = bool(t.get('active'))
@@ -106,18 +108,22 @@ def _clean_ticks(ticks: Iterable[dict], entry_ts_ms: int, exit_ts_ms: int | None
 
 
 def simulate_position(ticks, entry_ts_ms, entry_value_usd, side, lower_price, upper_price,
-                      exit_ts_ms=None, cost_per_op_usd=0.15) -> dict:
+                      exit_ts_ms=None, cost_per_op_usd=0.15, width_bins=None) -> dict:
     usable = _clean_ticks(ticks, entry_ts_ms, exit_ts_ms)
     entry_value_usd = float(entry_value_usd)
     lower_price = float(lower_price)
     upper_price = float(upper_price)
     cost_per_op_usd = float(cost_per_op_usd)
+    width_bins = width_bins if isinstance(width_bins, int) and not isinstance(width_bins, bool) and width_bins > 0 else None
     if entry_value_usd <= 0 or lower_price <= 0 or upper_price <= lower_price or not usable:
         return {'fees_usd': 0.0, 'exit_value_usd': 0.0, 'pnl_usd': round(-cost_per_op_usd, 4),
-                'hours_in_range': 0.0, 'hours_total': 0.0, 'ticks_used': 0}
+                'hours_in_range': 0.0, 'hours_total': 0.0, 'ticks_used': 0,
+                'fee_model_bin_ticks': 0, 'fee_model_tvl_ticks': 0}
 
     entry_price = usable[0]['price']
     fees = 0.0
+    fee_model_bin_ticks = 0
+    fee_model_tvl_ticks = 0
     hours_in_range = 0.0
     hours_total = 0.0
     end_ts = exit_ts_ms
@@ -134,9 +140,17 @@ def simulate_position(ticks, entry_ts_ms, entry_value_usd, side, lower_price, up
         if in_range:
             hours_in_range += dt_hours
         if in_range and active:
-            tvl = prev.get('pool_tvl_usd')
-            if tvl and tvl > 0 and prev['fee_velocity_usd_per_hour'] > 0:
-                fees += prev['fee_velocity_usd_per_hour'] * (entry_value_usd / tvl) * dt_hours
+            fee_vel = prev['fee_velocity_usd_per_hour']
+            depth = prev.get('active_bin_depth_usd')
+            if width_bins and depth and depth > 0 and fee_vel > 0:
+                pos_per_bin = entry_value_usd / width_bins
+                fees += fee_vel * (pos_per_bin / (depth + pos_per_bin)) * dt_hours
+                fee_model_bin_ticks += 1
+            else:
+                tvl = prev.get('pool_tvl_usd')
+                if tvl and tvl > 0 and fee_vel > 0:
+                    fees += fee_vel * (entry_value_usd / tvl) * dt_hours
+                    fee_model_tvl_ticks += 1
 
     exit_price = usable[-1]['price']
     exit_value = _inventory_value(entry_value_usd, side, entry_price, exit_price,
@@ -149,6 +163,8 @@ def simulate_position(ticks, entry_ts_ms, entry_value_usd, side, lower_price, up
         'hours_in_range': round(hours_in_range, 6),
         'hours_total': round(hours_total, 6),
         'ticks_used': len(usable),
+        'fee_model_bin_ticks': fee_model_bin_ticks,
+        'fee_model_tvl_ticks': fee_model_tvl_ticks,
     }
 
 
@@ -197,11 +213,13 @@ def ticks_from_features(features_path, start_ms, end_ms, position=None, pool=Non
             if price is None or fee_vel is None:
                 continue
             pool_tvl = _num((pool_row or {}).get('tvl_usd') or (pool_row or {}).get('pool_tvl_usd'))
+            active_bin_depth = _num((pool_row or {}).get('active_bin_depth_usd'))
             tick = {
                 'ts_ms': ts,
                 'price': price,
                 'fee_velocity_usd_per_hour': fee_vel,
                 'pool_tvl_usd': pool_tvl or _num(row.get('pool_tvl_usd')) or _pool_tvl_from_derived(derived),
+                'active_bin_depth_usd': active_bin_depth,
             }
             if position:
                 for p in derived.get('positions') or []:
