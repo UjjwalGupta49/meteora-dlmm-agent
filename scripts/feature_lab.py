@@ -11,8 +11,9 @@ over snapshot features, e.g.:
        {"field": "rsi", "op": "<", "value": 60}]}}
 
 Each snapshot is labeled predicate-true or predicate-false, then compared on a
-forward-window outcome: risk-adjusted fee opportunity
-(mean forward pool fee velocity / (1 + mean forward |5m return| in percent)).
+forward-window outcome: risk-adjusted fee velocity
+(mean forward position fee velocity when the book is deployed, otherwise pool
+fee velocity, divided by (1 + mean forward |5m return| in percent)).
 The score is the normalized lift of true-snapshots over false-snapshots.
 A hypothesis that doesn't separate outcomes scores ~0 and is not promoted —
 unlike the previous implementation, where the score was computed from global
@@ -177,7 +178,7 @@ def is_testable_candidate(candidate):
 
 
 def forward_outcomes(packets, window=FORWARD_WINDOW):
-    """Per snapshot index: risk-adjusted fee opportunity over the next `window` snapshots."""
+    """Per snapshot index: risk-adjusted fee outcome over the next `window` snapshots."""
     feats = [extract_features(p) for p, _ in packets]
     outcomes = []
     for i in range(len(packets)):
@@ -185,11 +186,15 @@ def forward_outcomes(packets, window=FORWARD_WINDOW):
         if len(fwd) < window:
             outcomes.append(None)
             continue
-        fees = [f["fee_velocity_usd_per_hour"] for f in fwd if isinstance(f.get("fee_velocity_usd_per_hour"), (int, float))]
+        pool_fees = [f["fee_velocity_usd_per_hour"] for f in fwd if isinstance(f.get("fee_velocity_usd_per_hour"), (int, float))]
+        position_fees = [f["position_fee_velocity_usd_per_hour"] for f in fwd if isinstance(f.get("position_fee_velocity_usd_per_hour"), (int, float))]
+        use_position = len(position_fees) >= (window / 2) and any(fee > 0 for fee in position_fees)
+        fees = position_fees if use_position else pool_fees
         rets = [abs(f["return_5m_bps"]) for f in fwd if isinstance(f.get("return_5m_bps"), (int, float))]
         if not fees or not rets:
             outcomes.append(None)
             continue
+        feats[i]["_outcome_basis"] = "position_fee_velocity" if use_position else "pool_fee_opportunity"
         fee_avg = sum(fees) / len(fees)
         ret_avg_pct = (sum(rets) / len(rets)) / 100.0
         outcomes.append(fee_avg / (1.0 + ret_avg_pct))
@@ -199,7 +204,7 @@ def forward_outcomes(packets, window=FORWARD_WINDOW):
 def score_candidate_predicate(candidate, feats, outcomes):
     """Return (score, detail). Score is the clipped normalized lift of the predicate split."""
     pred = candidate.get("predicate")
-    true_vals, false_vals, unknown = [], [], 0
+    true_vals, false_vals, bases, unknown = [], [], set(), 0
     for f, out in zip(feats, outcomes):
         if out is None:
             continue
@@ -208,9 +213,13 @@ def score_candidate_predicate(candidate, feats, outcomes):
             unknown += 1
         elif match:
             true_vals.append(out)
+            bases.add(f.get("_outcome_basis") or "pool_fee_opportunity")
         else:
             false_vals.append(out)
-    detail = {"n_true": len(true_vals), "n_false": len(false_vals), "n_unknown_fields": unknown}
+            bases.add(f.get("_outcome_basis") or "pool_fee_opportunity")
+    outcome_basis = "mixed" if len(bases) > 1 else next(iter(bases), "pool_fee_opportunity")
+    detail = {"n_true": len(true_vals), "n_false": len(false_vals), "n_unknown_fields": unknown,
+              "outcome_basis": outcome_basis}
     if len(true_vals) < MIN_GROUP or len(false_vals) < MIN_GROUP:
         detail["insufficient_split"] = True
         return 0.0, detail

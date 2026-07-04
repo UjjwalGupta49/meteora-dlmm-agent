@@ -11,7 +11,7 @@ import scripts.strategy_scorecard as sc
 import scripts.feature_lab as fl
 
 
-def snapshot(ts_ms, positions, fee_velocity=500.0, ret_5m=10.0, rsi=50.0):
+def snapshot(ts_ms, positions, fee_velocity=500.0, ret_5m=10.0, rsi=50.0, position_fee_velocity=0.0):
     return {
         "packet": {
             "ts_ms": ts_ms,
@@ -27,7 +27,7 @@ def snapshot(ts_ms, positions, fee_velocity=500.0, ret_5m=10.0, rsi=50.0):
                 "fee_generation": {
                     "fee_velocity_usd_per_hour": fee_velocity,
                     "fee_velocity_change_pct": 0.0,
-                    "position_fee_velocity_usd_per_hour": 0.0,
+                    "position_fee_velocity_usd_per_hour": position_fee_velocity,
                 },
                 "price_source_disagreement_bps": 2.0,
                 "positions": positions,
@@ -222,6 +222,30 @@ class FeatureLabPredicateTests(unittest.TestCase):
         self.assertGreater(score, 0.1, detail)
         self.assertGreaterEqual(detail["n_true"], 25)
         self.assertGreaterEqual(detail["n_false"], 25)
+        self.assertEqual(detail["outcome_basis"], "pool_fee_opportunity")
+
+    def test_deployed_book_scores_position_fee_velocity_over_pool_opportunity(self):
+        hour = 300 * 1000
+        snaps = []
+        for i in range(140):
+            pool_hot = i < 70
+            snaps.append(snapshot(1000000 + i * hour, [position("LP")],
+                                  fee_velocity=1000.0 if pool_hot else 10.0,
+                                  position_fee_velocity=10.0 if pool_hot else 1000.0,
+                                  rsi=50.0 if pool_hot else 70.0))
+        packets = fl.valid_snapshots(snaps)
+        feats, outcomes = fl.forward_outcomes(packets)
+        pool_candidate = {"predicate": {"field": "rsi", "op": "<", "value": 60}}
+        position_candidate = {"predicate": {"field": "rsi", "op": ">", "value": 60}}
+
+        pool_score, pool_detail = fl.score_candidate_predicate(pool_candidate, feats, outcomes)
+        position_score, position_detail = fl.score_candidate_predicate(position_candidate, feats, outcomes)
+
+        self.assertGreater(position_score, pool_score)
+        self.assertGreater(position_score, 0.1, position_detail)
+        self.assertEqual(pool_score, 0.0)
+        self.assertEqual(position_detail["outcome_basis"], "position_fee_velocity")
+        self.assertEqual(pool_detail["outcome_basis"], "position_fee_velocity")
 
     def test_useless_predicate_scores_zero(self):
         snaps = self.make_history()
