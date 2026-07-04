@@ -15,6 +15,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Coverage gaps are actionable: if the ledger has no positions of a given shape (e.g. two_sided, small radius), the comparison question is unanswered, and a clean-gate entry in that shape has extra learning value.
 - One-sided entries are directional bets. Allowed, but every one-sided entry must record: directional thesis, why it beats the Jupiter-assisted two-sided alternative, and an explicit invalidation trigger (e.g. "econ-OOR > 2h -> close/rebalance review"). Positions without a recorded invalidation are ungraded bets — reflection should flag them.
 - Cards are graded on `pnl_vs_hold_at_entry_usd` (IL-honest) first, fee yield second — fee-rich but IL-losing shapes are refuted, not promoted.
+- Size from the sizer, not from habit: `position_sizer.py` output is the default size; its per-dollar edge estimate is what the scorecard grades against realized per-dollar yield.
 - Fee timing (research Q1, 2437 snapshots): UTC hours 13–15 show higher avg pool fee velocity than 05–07 (n=0, as_of=2026-07-04, src=research/market_trends.json). Advisory rebalance/add timing only; do not block off-peak entries.
 - [provisional] When exposure is open, pool fee spikes are not add authority if positions show inactive-at-active-bin or weakening CEX momentum/RSI/MACD (n=3, as_of=2026-07-04, src=research/strategy_scorecard.json#momentum_fee_lp). Advisory hold/monitor bias.
 
