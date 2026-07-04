@@ -31,6 +31,7 @@ class RubricReportTests(unittest.TestCase):
             'registry': self.root / 'config/strategy_registry.json',
             'triggers': self.root / 'logs/watcher_triggers.jsonl',
             'decisions': self.root / 'logs/decisions.jsonl',
+            'lesson_lint': self.root / 'state/lesson_lint.json',
         }
 
     def build(self, now_ms=10_000_000_000, **files):
@@ -45,6 +46,7 @@ class RubricReportTests(unittest.TestCase):
                 path.write_text(content)
         return rr.build_report(
             p['ledger'], p['equity'], p['grades'], p['registry'], p['triggers'], p['decisions'],
+            p['lesson_lint'],
             now_ms=now_ms,
         )
 
@@ -146,6 +148,13 @@ class RubricReportTests(unittest.TestCase):
         self.assertIsNone(report['tier3']['quota_suppressed_wakes_recent']['pass'])
         self.assertAlmostEqual(report['tier3']['decision_schema_completeness_pct']['value'], 66.67, places=1)
 
+    def test_tier3_memory_hygiene_metric(self):
+        report = self.build(lesson_lint={'violation_count': 2, 'violations': [{}, {}]}, ledger=[], equity=[])
+        metric = report['tier3']['memory_hygiene_violations']
+        self.assertEqual(metric['value'], 2)
+        self.assertEqual(metric['bar'], 0)
+        self.assertFalse(metric['pass'])
+
     def test_main_writes_output(self):
         p = self.paths()
         p['ledger'].write_text(json.dumps({
@@ -158,6 +167,7 @@ class RubricReportTests(unittest.TestCase):
         argv = ['rubric_report.py', '--ledger', str(p['ledger']), '--equity', str(p['equity']),
                 '--grades', str(p['grades']), '--registry', str(p['registry']),
                 '--triggers', str(p['triggers']), '--decisions', str(p['decisions']),
+                '--lesson-lint', str(p['lesson_lint']),
                 '--out', str(out)]
         with patch.object(sys, 'argv', argv):
             self.assertEqual(rr.main(), 0)

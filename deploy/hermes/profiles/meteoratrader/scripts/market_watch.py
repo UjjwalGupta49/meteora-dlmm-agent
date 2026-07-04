@@ -94,6 +94,7 @@ def refresh_learning_artifacts() -> None:
         ['python3', 'scripts/compact_features.py'],
         ['python3', 'scripts/equity_mark.py'],
         ['python3', 'scripts/strategy_scorecard.py'],
+        ['python3', 'scripts/lesson_lint.py'],
     ]
     heavy = []
     if _stale(ROOT / 'history' / 'position_ledger.jsonl', HEAVY_REFRESH_INTERVAL_S):
@@ -194,6 +195,23 @@ def health_alerts() -> None:
             notify('learning_artifacts_stale',
                    'strategy_scorecard.json has not refreshed in >2h; ledger/equity/trends pipeline may be broken.',
                    'artifacts_stale', 6 * 3600)
+    except Exception:
+        pass
+    try:
+        lint = json.loads((ROOT / 'state' / 'lesson_lint.json').read_text())
+        violations = lint.get('violations') or []
+        violation_count = int(lint.get('violation_count') or len(violations))
+        if violation_count > 0:
+            counts = {}
+            for v in violations:
+                code = v.get('code')
+                if code:
+                    counts[code] = counts.get(code, 0) + 1
+            top_codes = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:3]
+            codes = ', '.join(f'{code}={count}' for code, count in top_codes) or 'unknown'
+            notify('lesson_lint',
+                   f'MEMORY.md lesson hygiene has {violation_count} violation(s): {codes}.',
+                   'lesson_lint', 24 * 3600)
     except Exception:
         pass
     try:
