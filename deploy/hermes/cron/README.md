@@ -29,7 +29,7 @@ trade-decision wiring:
 
 2. **LLM job disabled / event-fired** — the research-scout, feature-lab, and
    reflection jobs move to a far-future `once` schedule (like
-   `meteora-trade-decision`); the wrapper schedules a detached `hermes cron run`
+   `meteora-trade-decision`); the wrapper schedules a detached `hermes cron resume+run`
    when due and quota allows.
 
 The captured JSON files still show the pre-migration direct-LLM schedules until

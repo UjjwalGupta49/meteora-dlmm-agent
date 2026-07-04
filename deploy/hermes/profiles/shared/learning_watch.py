@@ -6,7 +6,7 @@ Mirrors meteoratrader's market_watch.py trade-decision trigger pattern:
 1. Due check — read the profile's Hermes cron jobs.json (last_status / last_run_at)
    while hourly cron enables natural retry when quota-starved or failed.
 2. Quota guard — skip LLM when every Codex account is exhausted (fail-open on parse).
-3. Single-flight flock per profile; detached hermes cron run after a short delay.
+3. Single-flight flock per profile; detached hermes cron resume+run after a short delay.
 """
 from __future__ import annotations
 
@@ -121,7 +121,11 @@ def schedule_learning_job(profile: str, job_id: str) -> None:
     runner_log = runner_log_path(profile)
     lock.parent.mkdir(parents=True, exist_ok=True)
     runner_log.parent.mkdir(parents=True, exist_ok=True)
-    inner = f'hermes --profile {shlex.quote(profile)} cron run {shlex.quote(job_id)}'
+    inner = (
+        'set -e; '
+        f'hermes --profile {shlex.quote(profile)} cron resume {shlex.quote(job_id)}; '
+        f'hermes --profile {shlex.quote(profile)} cron run {shlex.quote(job_id)}'
+    )
     cmd = (
         f'set -e; sleep {DELAY_SECONDS}; cd {shlex.quote(str(ROOT))}; '
         f'{{ echo "--- $(date -u +%Y-%m-%dT%H:%M:%SZ) learning trigger start '
