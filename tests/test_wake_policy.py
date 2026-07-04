@@ -170,6 +170,61 @@ class WakePolicyTests(unittest.TestCase):
         pkt['derived']['wallet']={'usdc_balance':wallet_usdc}
         pkt['derived']['price_source_disagreement_bps']=0
         return pkt
+    def _entry_policy(self):
+        return {'enabled_conditions':['entry_opportunity'],'cooldown_seconds':3600,'schema_version':1,'entry_opportunity_margin_neutral':1.5,'entry_opportunity_margin_bear':2.5,'entry_opportunity_reference_range_pct':1.2,'entry_opportunity_horizon_hours':6,'entry_opportunity_min_usd':25}
+    def _entry_packet(self, wallet_usdc=100.0, fee_velocity=5.0, active_depth=100.0, bin_step=20, return_7d_pct=0.0, include_htf=True):
+        pkt=self._review_packet(positions=[], wallet_usdc=wallet_usdc)
+        pkt['derived']['pools']=[{'pool':'POOL','pair_ok':True,'fee_velocity_usd_per_hour':fee_velocity,'active_bin_depth_usd':active_depth,'binStep':bin_step}]
+        if include_htf:
+            pkt['derived']['market']['htf']={'return_7d_pct':return_7d_pct}
+        return pkt
+    def _entry_eval(self, pkt, policy, now):
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            return mw.evaluate(pkt, policy, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180,'max_usd_per_position':100}, apply_cd=False)
+    def test_entry_opportunity_emits_after_two_passing_ticks_with_payload(self):
+        policy=self._entry_policy(); now=1_700_000_000_000
+        first=self._entry_eval(self._entry_packet(), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        self.assertFalse(any(r.get('code')=='entry_opportunity' for r in first['reasons']))
+        second=self._entry_eval(self._entry_packet(), policy, now+300000)
+        reasons=[r for r in second['reasons'] if r.get('code')=='entry_opportunity']
+        self.assertEqual(len(reasons), 1)
+        reason=reasons[0]
+        self.assertEqual(reason['pool'], 'POOL')
+        self.assertEqual(reason['candidate_usd'], 100.0)
+        self.assertAlmostEqual(reason['expected_fee_h'], 0.357143, places=6)
+        self.assertEqual(reason['drift_h'], 0.0)
+        self.assertEqual(reason['margin'], 1.5)
+        self.assertEqual(reason['horizon_hours'], 6)
+        self.assertEqual(reason['entry_opportunity_since_ms'], now)
+    def test_entry_opportunity_one_passing_tick_is_not_emitted_after_clear(self):
+        policy=self._entry_policy(); now=1_700_000_000_000
+        first=self._entry_eval(self._entry_packet(), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        clear=self._entry_eval(self._entry_packet(fee_velocity=0.0), policy, now+300000)
+        mw.persist_wake_condition_state(clear.pop('_wake_condition_state', None))
+        second=self._entry_eval(self._entry_packet(), policy, now+600000)
+        self.assertFalse(any(r.get('code')=='entry_opportunity' for r in second['reasons']))
+    def test_entry_opportunity_bear_posture_blocks_marginal_case(self):
+        policy=self._entry_policy(); now=1_700_000_000_000
+        (mw.ROOT/'research').mkdir()
+        (mw.ROOT/'research/market_posture.json').write_text(json.dumps({'regime':'bear','valid_until_ms':now+3600000}))
+        first=self._entry_eval(self._entry_packet(fee_velocity=3.3), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._entry_eval(self._entry_packet(fee_velocity=3.3), policy, now+300000)
+        self.assertFalse(any(r.get('code')=='entry_opportunity' for r in second['reasons']))
+    def test_entry_opportunity_missing_htf_and_posture_uses_neutral(self):
+        policy=self._entry_policy(); now=1_700_000_000_000
+        first=self._entry_eval(self._entry_packet(fee_velocity=3.3, include_htf=False), policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._entry_eval(self._entry_packet(fee_velocity=3.3, include_htf=False), policy, now+300000)
+        reason=[r for r in second['reasons'] if r.get('code')=='entry_opportunity'][0]
+        self.assertEqual(reason['posture_regime'], 'neutral')
+        self.assertEqual(reason['drift_h'], 0.0)
+    def test_entry_opportunity_policy_defaults_are_added(self):
+        policy=mw.validate_policy({'schema_version':1,'enabled_conditions':['entry_opportunity'],'cooldown_seconds':0})
+        for key,value in mw.ENTRY_OPPORTUNITY_DEFAULTS.items():
+            self.assertEqual(policy[key], value)
     def test_idle_wallet_capital_wakes_with_positions_and_idle_usdc(self):
         pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
         ev=mw.evaluate(self._review_packet(), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
@@ -233,7 +288,7 @@ class WakePolicyTests(unittest.TestCase):
             kept, suppressed, state=mw.apply_cooldown(reasons, policy, pkt['ts_ms'], state)
             live.append(bool(kept))
         result=replay.eval_policy(rows, policy, limits)
-        self.assertEqual(live, [True, True, True])
+        self.assertEqual(live, [True, True, False])
         self.assertEqual(result['wakes'], sum(live))
         self.assertEqual(result['non_wakes'], len(live)-sum(live))
 if __name__=='__main__': unittest.main()
