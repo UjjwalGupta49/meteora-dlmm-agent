@@ -133,6 +133,8 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Outcome evidence:** none yet. First goal is 3 graded positions to compare against `two_sided_spot_lp` and one-sided entries in the scorecard.
 
+**Research note (2026-07-04, Q2):** [hypothesis] When `volatility_regime_now.regime` is volatile and 5m/1h return signs disagree, chop context favors a **BidAsk** trial over another Spot stack if exposure is already Spot-heavy (n=0 BidAsk, n=5 two_sided_spot open, as_of=2026-07-04, src=research/questions.md#Q2). Advisory only.
+
 ## How to discover a new strategy (the discovery loop)
 
 1. **Observe:** read `research/market_trends.json` (price/fee/vol/volume trends, fee timing, regime), `research/strategy_scorecard.json` (what our capital actually earned), and the ledger. Anomalies and coverage gaps are strategy seeds.
