@@ -16,7 +16,8 @@ HOW_TO_USE = (
     "Use the chosen row as a recent-past replay forecast and journal its "
     "fee_velocity_usd_per_hour as prediction_check for the entry. "
     "Cross-pool comparisons must compare rows at equal price_range_pct "
-    "— never equal radius across different bin steps."
+    "— never equal radius across different bin steps. "
+    "Rows are replay forecasts only — large width_bins (especially on small bin-step pools) may exceed the on-chain per-position width cap; the executor simulation is the arbiter (InvalidPositionWidth/InvalidRealloc), and a rejection at one width says nothing about narrower widths."
 )
 
 
@@ -127,6 +128,7 @@ def plan(ticks, usd, radii, bin_step, window_hours=None):
             rows.append({
                 'side': side,
                 'radius': radius,
+                'width_bins': 2 * radius + 1,
                 'price_range_pct': round(radius * float(bin_step) / 100.0, 4),
                 'fees_usd': sim['fees_usd'],
                 'inventory_delta_usd': round(inventory_delta, 6),

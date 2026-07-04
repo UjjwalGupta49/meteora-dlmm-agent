@@ -43,6 +43,7 @@ class EntryPlannerTests(unittest.TestCase):
             rows = plan(ticks, 100.0, [radius], bin_step)['rows']
             self.assertTrue(rows)
             for row in rows:
+                self.assertEqual(row['width_bins'], 2 * row['radius'] + 1)
                 self.assertEqual(row['price_range_pct'], round(row['radius'] * bin_step / 100.0, 4))
 
     def test_default_cli_uses_range_pcts(self):
