@@ -9,6 +9,8 @@ At start:
 Ground-truth review (do this before the sections below):
 - Read history/position_ledger.jsonl, history/equity_curve.jsonl, research/strategy_scorecard.json, research/market_trends.json, and history/prediction_grades.jsonl; count graded predictions in `predictions_graded`.
 - Grade every position closed since the last reflection: was the entry thesis right, what did it earn vs its invalidation risk, was the exit timely? Record the verdicts.
+- PRIMARY portfolio grade: `pnl_vs_hold_hype` from history/equity_curve.jsonl and the rubric bar `alpha_vs_hold_hype_bps_per_day` — this is the real success metric, not fees-only or position-relative PnL.
+- PRIMARY per-strategy grade: `pnl_vs_hold_at_entry_usd` from research/strategy_scorecard.json and history/position_ledger.jsonl (position value + fees vs holding the entry token mix — the IL-honest grade). Fees-only or position-relative grading ("realized_pnl positive") is NOT success if the position lost to holding its entry mix; call out impermanent loss explicitly.
 - Compare equity vs hold-USDC and vs 50/50 benchmarks; state plainly whether the strategy set is beating doing nothing, and attribute the gap (fees earned vs price drift vs costs).
 - When a scorecard evidence note has repeated across two or more reflections, promote it one tier per the lesson lifecycle in .hermes.md: patch references/strategy-cards.md (canonical learning surface) and write it under the matching MEMORY.md section (## Lessons / ## Active hypotheses / ## Quarantine) in the required [tier] format with evidence fields. Demotion is symmetric — counter-evidence or an expired review moves it the other way.
 
@@ -17,12 +19,13 @@ Lesson audit (mandatory every run):
 - FALSIFICATION PASS — select the standing lesson whose id/claim hash comes next in rotation (track last-audited claim in the run output), take its `falsify:` condition, and genuinely attempt to refute it from history/position_ledger.jsonl + research/strategy_scorecard.json. Be adversarial: the goal is to kill the lesson, not defend it. Outcomes: refuted → demote tier (or retire) and record why; survived with new supporting n → may promote one tier if thresholds met; expired review → downgrade one tier.
 
 Mandatory sections:
-1. trade_assessment: entries, holds, closes, rebalances, claims, swaps, execution quality, fees, PnL, risk decisions, and repeated mistakes since the prior reflection. Assess successful and unsuccessful trades.
+1. trade_assessment: entries, holds, closes, rebalances, claims, swaps, execution quality, fees, PnL, risk decisions, and repeated mistakes since the prior reflection. Assess successful and unsuccessful trades against `pnl_vs_hold_at_entry_usd` per position and `pnl_vs_hold_hype` at portfolio level — not fees or realized PnL alone.
 2. missed_opportunity_review: every five-minute snapshot, including non-wakes and no_action decisions. Separate true missed opportunities/risk misses from correctly ignored quiet or unsafe periods.
 
 After both sections:
 - Compare useful wakes, false wakes, no_action choices, non-wakes, missed opportunities, and policy changes.
 - Form specific wake-policy hypotheses only when evidence supports them.
+- Evidence gate for policy edits: strategy-default or wake-policy changes are allowed only when at least 5 NEW graded predictions (history/prediction_grades.jsonl rows with verdict hit or miss) have landed since the last `policy_change_applied` row in logs/policy_changes.jsonl; otherwise record `no_change_with_reason` citing insufficient new evidence.
 - Replay-test proposed changes with scripts/replay_wake_policy.py before editing config/wake_conditions.json.
 - If improved and invariant-safe, atomically update config/wake_conditions.json and record logs/policy_changes.jsonl.
 - Update feature/data scripts only when evidence shows a missing feature and tests/replay pass.
