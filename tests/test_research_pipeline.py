@@ -123,6 +123,7 @@ class ResearchPipelineTests(unittest.TestCase):
         self.assertEqual(result["experiments"][0]["promotion_decision"], "promoted")
         registry = json.loads((lab.ROOT / "config/feature_registry.json").read_text())
         self.assertEqual(registry["promoted_features"][0]["candidate_id"], "C1")
+        self.assertEqual(registry["promoted_features"][0]["evaluation"]["outcome_basis"], "pool_fee_opportunity")
 
     def test_feature_lab_does_not_promote_sdk_table_or_market_context_snippets(self):
         candidates = [
