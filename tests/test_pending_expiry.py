@@ -1,6 +1,7 @@
 """Tests: dropped-transaction auto-expiry and manual-review pendings not
 freezing review wakes."""
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -148,6 +149,19 @@ class PendingExpiryTests(unittest.TestCase):
         self.assertEqual(record['signatures'][0], original_signature)
         self.assertNotIn('total_fee_lamports', record)
 
+    def test_existing_sol_delta_is_not_refilled(self):
+        record = pending_record(age_hours=1, status='confirmed')
+        record['sol_balance_before_lamports'] = 1000
+        record['sol_balance_after_lamports'] = 880
+        record['sol_delta_lamports'] = -120
+
+        with mock.patch.object(ex, 'wallet_sol_balance_lamports', return_value=500) as balance:
+            ex.fill_sol_delta_lamports(record)
+
+        balance.assert_not_called()
+        self.assertEqual(record['sol_balance_after_lamports'], 880)
+        self.assertEqual(record['sol_delta_lamports'], -120)
+
     def test_record_result_logs_confirmed_fee(self):
         with tempfile.TemporaryDirectory() as td:
             old = ex.ROOT
@@ -191,6 +205,117 @@ class PendingExpiryTests(unittest.TestCase):
                 self.assertEqual(event['fee_lamports'], 5000)
             finally:
                 ex.ROOT = old
+
+    def test_record_result_persists_summed_confirmed_fees(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([{
+                'idempotency_key': 'k1',
+                'action': 'close',
+                'status': 'confirmed',
+                'signatures': [
+                    {'index': 0, 'signature': 'sig1', 'status': 'confirmed'},
+                    {'index': 1, 'signature': 'sig2', 'status': 'confirmed'},
+                ],
+            }]))
+
+            def rpc(method, params):
+                if method == 'getTransaction':
+                    return {'result': {'meta': {'fee': 5000 if params[0] == 'sig1' else 7000}}}
+                raise AssertionError(method)
+
+            try:
+                with mock.patch.object(ex, 'rpc_call', side_effect=rpc):
+                    ex.record_result(
+                        'close',
+                        {'submitted': True, 'confirmed': True, 'signatures': ['sig1', 'sig2'], 'signatureStatuses': ['confirmed', 'confirmed']},
+                        {'intentId': 'k1'},
+                    )
+                event = json.loads((ex.ROOT / 'logs/executions.jsonl').read_text().splitlines()[0])
+                rows = json.loads((ex.ROOT / 'state/pending_transactions.json').read_text())
+                self.assertEqual(event['total_fee_lamports'], 12000)
+                self.assertEqual(rows[0]['total_fee_lamports'], 12000)
+                self.assertEqual(rows[0]['signatures'][0]['fee_lamports'], 5000)
+                self.assertEqual(rows[0]['signatures'][1]['fee_lamports'], 7000)
+            finally:
+                ex.ROOT = old
+
+    def test_record_result_fee_fetch_failure_leaves_fee_absent(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([{
+                'idempotency_key': 'k1',
+                'action': 'close',
+                'status': 'confirmed',
+                'signatures': [{'index': 0, 'signature': 'sig1', 'status': 'confirmed'}],
+            }]))
+            try:
+                with mock.patch.object(ex, 'rpc_call', side_effect=RuntimeError('rpc down')):
+                    ex.record_result(
+                        'close',
+                        {'submitted': True, 'confirmed': True, 'signatures': ['sig1'], 'signatureStatuses': ['confirmed']},
+                        {'intentId': 'k1'},
+                    )
+                event = json.loads((ex.ROOT / 'logs/executions.jsonl').read_text().splitlines()[0])
+                rows = json.loads((ex.ROOT / 'state/pending_transactions.json').read_text())
+                self.assertIsNone(event['fee_lamports'])
+                self.assertNotIn('total_fee_lamports', event)
+                self.assertNotIn('fee_lamports', rows[0]['signatures'][0])
+                self.assertNotIn('total_fee_lamports', rows[0])
+            finally:
+                ex.ROOT = old
+
+    def test_execute_with_intent_records_sol_delta(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            old_pub = os.environ.get('SOLANA_PUBLIC_KEY')
+            os.environ['SOLANA_PUBLIC_KEY'] = 'PUB'
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir()
+            ex.save_pending([{
+                'idempotency_key': 'k1',
+                'action': 'close',
+                'status': 'intent_prepared',
+                'transaction_count': None,
+                'signatures': [],
+            }])
+
+            def helper(_mode, _payload):
+                rows = ex.pending()
+                rows[0].update({
+                    'status': 'confirmed',
+                    'transaction_count': 1,
+                    'signatures': [{'index': 0, 'signature': 'sig1', 'status': 'confirmed'}],
+                })
+                ex.save_pending(rows)
+                return {'ok': True, 'submitted': True, 'confirmed': True, 'signatures': ['sig1'], 'signatureStatuses': ['confirmed']}
+
+            balances = iter([1000, 880])
+
+            def rpc(method, _params):
+                if method == 'getBalance':
+                    return {'result': {'value': next(balances)}}
+                if method == 'getTransaction':
+                    return {'result': {'meta': {'fee': 5000}}}
+                raise AssertionError(method)
+
+            try:
+                with mock.patch.object(ex, 'run_helper', side_effect=helper), mock.patch.object(ex, 'rpc_call', side_effect=rpc):
+                    ex.execute_with_intent('dlmm', 'close', {'intentId': 'k1', 'submit': True}, 'k1')
+                events = [json.loads(line) for line in (ex.ROOT / 'logs/executions.jsonl').read_text().splitlines()]
+                self.assertEqual(events[0]['sol_delta_lamports'], -120)
+                self.assertEqual(events[1]['action'], 'close')
+                self.assertEqual(events[1]['record']['sol_delta_lamports'], -120)
+            finally:
+                ex.ROOT = old
+                if old_pub is None:
+                    os.environ.pop('SOLANA_PUBLIC_KEY', None)
+                else:
+                    os.environ['SOLANA_PUBLIC_KEY'] = old_pub
 
 
 class ManualReviewWakeTests(unittest.TestCase):

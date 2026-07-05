@@ -316,8 +316,26 @@ def transaction_fee_lamports(signature):
         return None
 
 
+def wallet_sol_balance_lamports():
+    try:
+        public_key = os.getenv("SOLANA_PUBLIC_KEY")
+        if not public_key:
+            return None
+        values = rpc_call("getBalance", [public_key])
+        balance = ((values.get("result") or {}).get("value"))
+        if isinstance(balance, bool) or balance is None:
+            return None
+        return int(balance)
+    except Exception:
+        return None
+
+
 def archive_record(record, event="pending_terminal"):
-    append_jsonl(Path("logs/executions.jsonl"), {"event": event, "record": record})
+    row = {"event": event, "action": record.get("action"), "record": record}
+    for key in ("total_fee_lamports", "sol_delta_lamports"):
+        if key in record:
+            row[key] = record[key]
+    append_jsonl(Path("logs/executions.jsonl"), row)
 
 
 def confirmed_signature_count(record):
@@ -359,6 +377,38 @@ def fill_confirmed_signature_fees(record):
                 fees[signature] = None
         if fees[signature] is not None:
             item["fee_lamports"] = fees[signature]
+
+
+def fill_sol_delta_lamports(record):
+    if isinstance(record.get("sol_delta_lamports"), int):
+        return
+    before = record.get("sol_balance_before_lamports")
+    if isinstance(before, bool) or not isinstance(before, int):
+        return
+    after = wallet_sol_balance_lamports()
+    if after is None:
+        return
+    record["sol_balance_after_lamports"] = after
+    record["sol_delta_lamports"] = after - before
+
+
+def capture_sol_balance_before(intent_id):
+    if not intent_id:
+        return
+    try:
+        for record in pending():
+            before = record.get("sol_balance_before_lamports")
+            if record.get("idempotency_key") == intent_id and not isinstance(before, bool) and isinstance(before, int):
+                return
+    except Exception:
+        return
+    balance = wallet_sol_balance_lamports()
+    if balance is None:
+        return
+    try:
+        update_intent(intent_id, sol_balance_before_lamports=balance)
+    except Exception:
+        pass
 
 
 def reconcile_pending():
@@ -439,6 +489,8 @@ def reconcile_pending():
                 record["status"] = "partial" if confirmed else "unknown"
                 record["next_index"] = len(signatures)
         refresh_total_fee_lamports(record)
+        if record.get("status") in ("confirmed", "completed"):
+            fill_sol_delta_lamports(record)
 
         sync_invalidation_registry_from_record(record)
         if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
@@ -773,7 +825,10 @@ def fees_for_confirmed_result(intent_id, signatures):
                             item["fee_lamports"] = fee
                             changed = True
                     fees[signature] = item.get("fee_lamports")
+                previous_total = record.get("total_fee_lamports")
                 refresh_total_fee_lamports(record)
+                if record.get("total_fee_lamports") != previous_total:
+                    changed = True
                 rows[index] = record
                 if changed:
                     save_pending(rows)
@@ -791,6 +846,26 @@ def fees_for_confirmed_result(intent_id, signatures):
         total += fee
         found = True
     return total if found else None
+
+
+def confirmed_intent_record(intent_id):
+    if not intent_id:
+        return None
+    try:
+        rows = pending()
+        for index, record in enumerate(rows):
+            if record.get("idempotency_key") != intent_id:
+                continue
+            if record.get("status") in ("confirmed", "completed"):
+                before = dict(record)
+                fill_sol_delta_lamports(record)
+                rows[index] = record
+                if record != before:
+                    save_pending(rows)
+            return record
+    except Exception:
+        return None
+    return None
 
 
 def run_helper(mode, payload):
@@ -816,18 +891,28 @@ def record_result(action, result, payload):
     safe_result = {key: value for key, value in result.items() if key not in ("signedTransaction", "transaction")}
     confirmed_signatures = confirmed_result_signatures(result)
     fee_lamports = fees_for_confirmed_result(payload.get("intentId"), confirmed_signatures)
-    append_jsonl(
-        Path("logs/executions.jsonl"),
-        {
-            "event": "execution_result",
-            "action": action,
-            "result": safe_result,
-            "submitted": bool(result.get("submitted")),
-            "confirmed": bool(result.get("confirmed")),
-            "intent_id": payload.get("intentId"),
-            "fee_lamports": fee_lamports,
-        },
-    )
+    record = confirmed_intent_record(payload.get("intentId"))
+    event = {
+        "event": "execution_result",
+        "action": action,
+        "result": safe_result,
+        "submitted": bool(result.get("submitted")),
+        "confirmed": bool(result.get("confirmed")),
+        "intent_id": payload.get("intentId"),
+        "fee_lamports": fee_lamports,
+    }
+    if fee_lamports is not None:
+        event["total_fee_lamports"] = fee_lamports
+    if record and isinstance(record.get("sol_delta_lamports"), int):
+        event["sol_delta_lamports"] = record["sol_delta_lamports"]
+    if action == "swap":
+        quoted = result.get("quoted_out_amount", result.get("quotedOutAmount"))
+        actual = result.get("actual_out_amount", result.get("actualOutAmount"))
+        if quoted is not None and not isinstance(quoted, (bool, dict, list)):
+            event["quoted_out_amount"] = quoted
+        if actual is not None and not isinstance(actual, (bool, dict, list)):
+            event["actual_out_amount"] = actual
+    append_jsonl(Path("logs/executions.jsonl"), event)
 
 
 def archive_terminal_intent(intent_id):
@@ -948,6 +1033,8 @@ def prepare_rebalance_resume(intent_id, submit):
 
 
 def execute_with_intent(mode, action, payload, intent_id):
+    if payload.get("submit"):
+        capture_sol_balance_before(intent_id)
     try:
         result = run_helper(mode, payload)
     except Exception as exc:
