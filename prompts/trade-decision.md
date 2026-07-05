@@ -25,12 +25,12 @@ Hard checks before any live action:
 - Supply explicit raw executor parameters for any action, then build, sign, simulate, submit once only when --submit is explicitly chosen and config permits, confirm, then reconcile.
 - Private key is loaded only by execution.py and its narrow signing helper at the last responsible moment. Do not print secrets.
 
-Regime menu (evidence, not authority):
-- Read `compact_context.regime` first; use `research/market_trends.json` for 6h/24h return and volatility detail.
-- Trend `up`: prefer `one_sided_hype_ask_lp` above price or a two-sided range skewed upward.
-- In strength, avoid opening fresh one-sided USDC bids unless there is separate stabilization/reversal evidence.
-- Trend `flat`: use the current concentrated two-sided playbook and volatility-sized width.
+Structure playbook (evidence, not authority):
+- Two-sided entries need chop evidence: low `structure_regime_now.trend_efficiency_*` / `suits_two_sided=true` plus `volatility_regime_now` width candidates; in a high-efficiency positive grind, two-sided sells the winner, so prefer hold or an ask ladder.
+- Uptrend: `one_sided_hype_ask_lp` ladder strictly above price keeps full HYPE beta below range and earns fees selling strength; skip strong breakout momentum (`trend_regime_now.regime=up` with high efficiency) and hold instead.
+- Ask-ladder constraints: use at most ~40% of wallet HYPE inventory; after a fill, re-arm higher only with a fresh journaled thesis; underexplored (0 graded trials), so first cohort is reduced-size inside the exploration budget.
 - Trend `down`: one-sided USDC bid only with stabilization evidence; otherwise hold/no_action.
+- In strength, avoid opening fresh one-sided USDC bids unless there is separate stabilization/reversal evidence.
 - The regime label never overrides executor gates, source/pending/emergency checks, sizing caps, simulation, or invalidation discipline.
 
 Trade-offs and edge cases:
