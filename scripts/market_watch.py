@@ -20,10 +20,10 @@ UNIVERSE=f'Meteora {PAIR}'
 DEFAULT_POOLS=['ANCx141SujgVdbKz9NTEH8F38qWsnyyXsVju64aU3qLB','6F4rVnmVc1A2QDqpHn5cpQZfXugapFbGZTXEyaakpvVQ','F2BstVuVWqBntH439tz7UXRHDwfCUFsrDzniZ2qjKLRT','DXfnX2oCJAcfBC8A7MB1UamcrT9eeERxWP2RduHkrbN','4vQaxcqAyJFcHXZg8o8XhmibJAwSW3CWDgfuRJUoE7wr']
 FORBIDDEN_ENV={'SOLANA_PRIVATE_KEY_BS58','SOLANA_PRIVATE_KEY_BS64','PRIVATE_KEY','WALLET_PRIVATE_KEY','JUPITER_API_KEY'}
 PUBLIC_ENV_ALLOWLIST={'SOLANA_PUBLIC_KEY','SOLANA_RPC_URL'}
-IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','entry_opportunity','active_portfolio_review','idle_wallet_capital','claim_fees_due','strategy_recommendation','invalidation_breach'}
+IMPLEMENTED_CONDITIONS={'emergency_stop','stale_or_disagreeing_data','pending_transaction','position_range_risk','position_liquidity_inactive','material_price_move','volume_growth','fee_velocity_change','post_close_review_due','flat_entry_review','entry_opportunity','active_portfolio_review','inventory_below_band','claim_fees_due','strategy_recommendation','invalidation_breach'}
 DEFAULT_MAX_ECON_OOR_HOURS=2.0
 DEFAULT_MIN_POSITION_FEE_VELOCITY_USD_PER_HOUR=0.002
-PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change','flat_entry_review','idle_wallet_capital')
+PERSISTENT_CODES=('out_of_range','position_liquidity_inactive','position_near_edge','pending_transaction','fee_velocity_change','flat_entry_review','inventory_below_band')
 COOLDOWN_STATE_TTL_MS=24*60*60*1000
 HTF_CACHE_PATH=Path('state/htf_cache.json')
 HTF_REFRESH_MS=60*60*1000
@@ -367,6 +367,9 @@ def _float(value, default=0.0):
     try: return float(value)
     except Exception: return default
 
+def _number(value):
+    return not isinstance(value, bool) and isinstance(value, (int, float))
+
 def _int_or_none(value):
     try:
         if value is None: return None
@@ -695,6 +698,37 @@ def _fee_velocity_sustained_ticks(policy):
     v=policy.get('fee_velocity_sustained_ticks')
     return 1 if v is None else int(v)
 
+def _trend_return(trends, metric):
+    horizon='6h' if metric == 'ret_6h_pct' else '24h'
+    h=((trends.get('horizons') or {}).get(horizon) or {}).get('price_return_pct')
+    if _number(h): return float(h)
+    v=(trends.get('trend_regime_now') or {}).get(metric)
+    return float(v) if _number(v) else None
+
+def _inventory_metric(packet, trends, metric):
+    if metric == 'hype_price_usd':
+        v=(packet.get('derived') or {}).get('hype_price_usd')
+        return float(v) if _number(v) else None
+    if metric in ('ret_6h_pct','ret_24h_pct'): return _trend_return(trends, metric)
+    return None
+
+def _inventory_invalidation_met(record, packet, trends):
+    inv=record.get('invalidation')
+    if not isinstance(inv, dict): return False
+    left=_inventory_metric(packet, trends, inv.get('metric'))
+    if left is None or not _number(inv.get('value')): return False
+    right=float(inv.get('value')); op=inv.get('op')
+    return {'>':left>right,'>=':left>=right,'<':left<right,'<=':left<=right}.get(op, False)
+
+def inventory_posture_record_status(packet, now):
+    record=load_json(Path('state/inventory_posture.json'), None)
+    if not isinstance(record, dict): return 'missing'
+    try: review_at=int(record.get('review_at_ms'))
+    except Exception: return 'missing'
+    if review_at < now: return 'expired'
+    trends=load_json(Path('research/market_trends.json'), {})
+    return 'falsified' if _inventory_invalidation_met(record, packet, trends if isinstance(trends, dict) else {}) else 'valid'
+
 def track_fee_velocity_spike(fg, policy, now_ms_, state):
     state=dict(state) if isinstance(state,dict) else {}; changed=False
     ratio=policy.get('fee_velocity_growth_ratio',1.5); level=fg.get('fee_velocity_usd_per_hour'); change_pct=fg.get('fee_velocity_change_pct') or 0
@@ -741,11 +775,14 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
     if 'active_portfolio_review' in enabled and policy.get('active_portfolio_review_wakes', True) and (d.get('positions') or []):
         if sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
             reasons.append({'code':'active_portfolio_review','severity':'low','position_count':len(d.get('positions') or []),'interval_seconds':int(policy.get('active_portfolio_review_interval_seconds',7200) or 7200)})
-    wallet_usdc=(d.get('wallet') or {}).get('usdc_balance')
-    if 'idle_wallet_capital' in enabled and (d.get('positions') or []):
-        min_usd=float(policy.get('idle_wallet_min_usd',100) or 100)
-        if wallet_usdc is not None and float(wallet_usdc) >= min_usd and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
-            reasons.append({'code':'idle_wallet_capital','severity':'low','wallet_usdc':round(float(wallet_usdc),2),'interval_seconds':int(policy.get('idle_wallet_review_interval_seconds',3600) or 3600)})
+    inv=d.get('inventory') or {}
+    if 'inventory_below_band' in enabled:
+        min_share=float(policy.get('inventory_min_hype_share_pct',70) or 70); min_equity=float(policy.get('inventory_min_equity_usd',200) or 200)
+        hype_share=inv.get('hype_share_pct'); equity=float(inv.get('hype_exposure_usd') or 0)+float(inv.get('usdc_exposure_usd') or 0)
+        if hype_share is not None and equity >= min_equity and float(hype_share) < min_share and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+            status=inventory_posture_record_status(packet, now)
+            if status != 'valid':
+                reasons.append({'code':'inventory_below_band','severity':'medium','hype_share_pct':float(hype_share),'inventory_gap_pct':inv.get('inventory_gap_pct'),'record_status':status,'interval_seconds':int(policy.get('inventory_review_interval_seconds',21600) or 21600)})
     total_claimable=sum(float(p.get('claimable_fee_usd') or 0) for p in d.get('positions') or [])
     if 'claim_fees_due' in enabled and (d.get('positions') or []):
         min_claimable=float(policy.get('claim_min_claimable_usd',3.0) or 3.0)
@@ -816,7 +853,7 @@ def apply_cooldown(reasons, policy, now_ms_, state):
         cool=default_cool; persistent=r.get('code') in PERSISTENT_CODES
         if r.get('code')=='flat_entry_review': cool=int(policy.get('flat_entry_review_interval_seconds') or 3600)*1000
         elif r.get('code')=='active_portfolio_review': cool=int(policy.get('active_portfolio_review_interval_seconds') or 7200)*1000
-        elif r.get('code')=='idle_wallet_capital': cool=int(policy.get('idle_wallet_review_interval_seconds') or 3600)*1000
+        elif r.get('code')=='inventory_below_band': cool=int(policy.get('inventory_review_interval_seconds') or 21600)*1000
         elif r.get('code')=='claim_fees_due': cool=int(policy.get('claim_review_interval_seconds') or 21600)*1000
         fp=fingerprint(r); fresh=fp not in state; entry=_cooldown_entry(state.get(fp), persistent); last=entry['last_ms']; exempt=r.get('cooldown_exempt') or r.get('severity')=='critical'
         if persistent: cool*=min(2**max(entry['streak'],0), max_mult)
