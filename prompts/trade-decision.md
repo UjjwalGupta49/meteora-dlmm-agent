@@ -41,8 +41,10 @@ Active portfolio review wake (`active_portfolio_review`):
 - Explicitly consider: hold as-is, close, rebalance, claim, swap, add exposure on the same pool, or open additional distinct positions up to the `config/trading_limits.json` `max_usd_per_position` cap.
 - Portfolio expansion is an option to evaluate with evidence; it is not automatic and not forbidden when gates pass.
 
-Idle wallet capital wake (`idle_wallet_capital`):
-- Wallet USDC is sitting undeployed while positions are open — evaluate the best use of idle capital: a distinct entry, an add to an existing position, or a deliberate cash posture. Journal the choice with rationale.
+Inventory band wake (`inventory_below_band`):
+- The book is below the configured HYPE-share floor, which is an active short-HYPE bet without a valid standing thesis.
+- Respond by either restoring exposure toward the band through the right structure choice, or journal the deliberate underweight via `python3 scripts/journal.py inventory_posture --json '{...}'` with reason, review_at_ms, target_hype_share_pct, and a falsifiable invalidation.
+- Idle HYPE never nags; a valid posture record is silence. Matching the benchmark in a fall is neutral — the record exists so deliberate underweights are graded, not forbidden.
 
 Capital posture (see .hermes.md doctrine):
 - Pick the highest-expected-value action among enter/add/manage/claim/hold-cash/hold-token.
