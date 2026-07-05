@@ -9,6 +9,15 @@ REGIMES = {"bull", "bear", "chop"}
 STATE_REGIMES = REGIMES | {"neutral"}
 OPS = {"<", "<=", ">", ">=", "=="}
 DEFAULT_SMOOTHING = {"default_ceiling": 0.5, "max_raise_per_update": 0.15, "min_dwell_hours": 24, "raise_confirmations": 2}
+STALE_GRACE_HOURS = 6
+STALE_DECAY_HOURS = 24
+POSTURE_TTL_MS = 12 * 3_600_000
+CLAIM_HORIZON_MS = 7 * 24 * 3_600_000
+COMPUTE_HTF_FIELDS = [
+    "coverage_days", "return_7d_pct", "return_30d_pct", "price_vs_ma50_pct",
+    "price_vs_ma200_pct", "ma50_slope_20d_pct", "drawdown_from_90d_high_pct",
+    "realized_vol_30d_pct",
+]
 def _path(v) -> Path:
     p = Path(v)
     return p if p.is_absolute() else ROOT / p
@@ -84,8 +93,24 @@ def _write_json(path: Path, data: dict) -> None:
 def effective(path, state_path, now_ms: int, smoothing=None) -> dict:
     smoothing = _smoothing(smoothing)
     raw = load_raw(path)
-    ok, _ = validate(raw, now_ms)
+    ok, errors = validate(raw, now_ms)
     if not ok:
+        if errors == ["expired"]:
+            state = load_raw(Path(state_path)) or {}
+            frozen = _num(state.get("ceiling"))
+            fallback = _num(raw.get("deployment_ceiling_fraction"))
+            frozen = _clamp01(frozen if frozen is not None else (fallback if fallback is not None else smoothing["default_ceiling"]))
+            regime = state["regime"] if state.get("regime") in REGIMES else raw["regime"]
+            age_ms = now_ms - int(raw["valid_until_ms"])
+            grace_ms = STALE_GRACE_HOURS * 3_600_000
+            if age_ms <= grace_ms:
+                ceiling, source = frozen, "stale_frozen"
+            else:
+                decay_ms = STALE_DECAY_HOURS * 3_600_000
+                progress = min(max((age_ms - grace_ms) / decay_ms, 0.0), 1.0)
+                ceiling = frozen + (smoothing["default_ceiling"] - frozen) * progress
+                source = "stale_decay"
+            return {"regime": regime, "ceiling": ceiling, "source": source}
         return default_view(smoothing)
     state_path = Path(state_path)
     state = load_raw(state_path) or {}
@@ -176,6 +201,55 @@ def grade_due_claims(posture_path, htf_getter_or_packet, grades_path, now_ms: in
         "ungradable": sum(1 for r in rows if r["outcome"] == "ungradable"),
     }
     return rows, summary
+def _htf_numbers(packet: dict) -> tuple[dict, list[str]]:
+    htf = (((packet or {}).get("derived") or {}).get("market") or {}).get("htf") or {}
+    if not isinstance(htf, dict):
+        htf = {}
+    numbers, missing = {}, []
+    for field in COMPUTE_HTF_FIELDS:
+        value = _num(htf.get(field))
+        if value is None:
+            missing.append(field)
+        else:
+            numbers[field] = value
+    return numbers, missing
+def compute_posture(packet_path, posture_path, now_ms: int) -> tuple[bool, dict]:
+    numbers, missing = _htf_numbers(load_raw(packet_path) or {})
+    if missing:
+        return False, {"ok": False, "error": "missing_htf_fields", "fields": missing}
+    if numbers["coverage_days"] < 50:
+        return False, {"ok": False, "error": "insufficient_coverage", "coverage_days": numbers["coverage_days"]}
+
+    bull_votes = sum([numbers["price_vs_ma50_pct"] > 0, numbers["ma50_slope_20d_pct"] > 0, numbers["return_30d_pct"] > 0])
+    bear_votes = sum([numbers["price_vs_ma50_pct"] < 0, numbers["ma50_slope_20d_pct"] < 0, numbers["return_30d_pct"] < 0])
+    if bull_votes >= 2 and numbers["drawdown_from_90d_high_pct"] > -15:
+        regime, ceiling, bias, confidence = "bull", 0.7, "hype", 0.65
+        claim = {"metric": "price_vs_ma200_pct", "op": ">", "value": 0, "grade_at_ms": now_ms + CLAIM_HORIZON_MS}
+    elif bear_votes >= 2:
+        regime, ceiling, bias, confidence = "bear", 0.35, "usdc", 0.65
+        claim = {"metric": "price_vs_ma50_pct", "op": "<", "value": 0, "grade_at_ms": now_ms + CLAIM_HORIZON_MS}
+    else:
+        regime, ceiling, bias, confidence = "chop", 0.5, "neutral", 0.55
+        claim = {"metric": "return_7d_pct", "op": "<=", "value": 10, "grade_at_ms": now_ms + CLAIM_HORIZON_MS}
+
+    doc = {
+        "schema_version": 1,
+        "written_at_ms": now_ms,
+        "valid_until_ms": now_ms + POSTURE_TTL_MS,
+        "regime": regime,
+        "deployment_ceiling_fraction": ceiling,
+        "inventory_bias": bias,
+        "confidence": confidence,
+        "rationale": [
+            f"bull_votes={bull_votes}/3 and bear_votes={bear_votes}/3 from price_vs_ma50_pct={numbers['price_vs_ma50_pct']:.2f}, ma50_slope_20d_pct={numbers['ma50_slope_20d_pct']:.2f}, return_30d_pct={numbers['return_30d_pct']:.2f}.",
+            f"drawdown_from_90d_high_pct={numbers['drawdown_from_90d_high_pct']:.2f}; coverage_days={numbers['coverage_days']:.0f}.",
+        ],
+        "claims": [claim],
+        "evidence": numbers,
+        "author": "deterministic",
+    }
+    _write_json(Path(posture_path), doc)
+    return True, {"ok": True, "regime": regime, "deployment_ceiling_fraction": ceiling, "inventory_bias": bias}
 def _policy_smoothing(path: Path) -> dict:
     raw = load_raw(path) or {}
     return raw.get("posture_smoothing") if isinstance(raw.get("posture_smoothing"), dict) else {}
@@ -192,14 +266,21 @@ def main() -> int:
     grade.add_argument("--packet", default="state/latest_market_packet.json")
     grade.add_argument("--out", default="research/posture_grades.jsonl")
     grade.add_argument("--now-ms", type=int)
+    compute = sub.add_parser("compute")
+    compute.add_argument("--packet", default="state/latest_market_packet.json")
+    compute.add_argument("--posture", default="research/market_posture.json")
+    compute.add_argument("--now-ms", type=int)
     args = ap.parse_args()
     now_ms = args.now_ms if args.now_ms is not None else int(time.time() * 1000)
     if args.cmd == "show":
         view = effective(_path(args.posture), _path(args.state), now_ms, _policy_smoothing(_path(args.policy)))
         print(json.dumps(view, sort_keys=True))
-    else:
+    elif args.cmd == "grade":
         _, summary = grade_due_claims(_path(args.posture), load_raw(_path(args.packet)) or {}, _path(args.out), now_ms)
         print(json.dumps({"ok": True, **summary}, sort_keys=True))
+    else:
+        _, result = compute_posture(_path(args.packet), _path(args.posture), now_ms)
+        print(json.dumps(result, sort_keys=True))
     return 0
 if __name__ == "__main__":
     raise SystemExit(main())
