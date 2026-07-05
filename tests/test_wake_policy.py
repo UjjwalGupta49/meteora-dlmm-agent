@@ -23,6 +23,19 @@ class WakePolicyTests(unittest.TestCase):
     def test_compact_context_regime_is_none_in_replay_mode(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':['material_price_move'], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
         self.assertIsNone(ev['compact_context']['regime'])
+    def test_compact_context_includes_inventory(self):
+        pkt=self.make_packet()
+        pkt['derived']['hype_price_usd']=50.0
+        pkt['derived']['wallet']={'usdc_balance':100.0,'hype_balance':1.0}
+        pkt['derived']['positions']=[{'position':'P1','pool':'POOL','tokenX_ui':2.0,'tokenY_ui':50.0,'value_usd':150.0,'claimable_fee_usd':5.0}]
+        pkt['derived']['inventory']=mw.derived_inventory(pkt['derived']['wallet'], pkt['derived']['positions'], 50.0)
+        ev=mw.evaluate(pkt, {'enabled_conditions':[], 'cooldown_seconds':0, 'schema_version':1}, {'max_data_age_seconds':180}, apply_cd=False)
+        inv=ev['compact_context']['inventory']
+        self.assertEqual(set(inv.keys()), {'hype_exposure_usd','usdc_exposure_usd','hype_share_pct','inventory_gap_pct'})
+        self.assertAlmostEqual(inv['hype_exposure_usd'], 150.0)
+        self.assertAlmostEqual(inv['usdc_exposure_usd'], 150.0)
+        self.assertAlmostEqual(inv['hype_share_pct'], round(100 * 150.0 / 305.0, 2))
+        self.assertAlmostEqual(inv['inventory_gap_pct'], round(100 - inv['hype_share_pct'], 2))
     def test_invalidation_breach_before_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()

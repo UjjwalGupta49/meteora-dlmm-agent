@@ -51,16 +51,25 @@ def compute_mark(packet: dict) -> dict | None:
     hype = float(wallet.get('hype_balance') or 0)
     pos_value = sum(float(p.get('value_usd') or 0) for p in positions)
     claimable = sum(float(p.get('claimable_fee_usd') or 0) for p in positions)
+    wallet_hype_usd = hype * hype_price
+    pos_hype_usd = sum(float(p.get('tokenX_ui') or 0) * hype_price for p in positions)
+    hype_exposure_usd = wallet_hype_usd + pos_hype_usd
+    total_usd = usdc + wallet_hype_usd + pos_value + claimable
+    hype_share_pct = round(100 * hype_exposure_usd / total_usd, 2) if total_usd > 0 else 0
     return {
         'ts_ms': ts,
         'hype_price_usd': hype_price,
         'wallet_usdc': round(usdc, 4),
-        'wallet_hype_usd': round(hype * hype_price, 4),
+        'wallet_hype_usd': round(wallet_hype_usd, 4),
         'positions_value_usd': round(pos_value, 4),
         'claimable_usd': round(claimable, 4),
         'sol_balance': wallet.get('sol_balance'),
-        'total_usd': round(usdc + hype * hype_price + pos_value + claimable, 4),
+        'total_usd': round(total_usd, 4),
         'position_count': len(positions),
+        'hype_exposure_usd': round(hype_exposure_usd, 4),
+        'hype_share_pct': hype_share_pct,
+        'inventory_gap_pct': round(100 - hype_share_pct, 2),
+        'equity_hype': round(total_usd / hype_price, 6),
     }
 
 
