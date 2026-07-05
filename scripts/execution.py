@@ -160,6 +160,10 @@ def validate_limits(policy):
         value = policy["duplicate_width_tolerance_pct"]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
             raise RuntimeError("malformed_trading_limits:invalid_duplicate_width_tolerance_pct")
+    if "min_position_lifetime_hours" in policy:
+        value = policy["min_position_lifetime_hours"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise RuntimeError("malformed_trading_limits:invalid_min_position_lifetime_hours")
     return policy
 
 
@@ -648,6 +652,65 @@ def check_duplicate_shape(policy, open_positions, pool, side, width_bins):
             raise RuntimeError("duplicate_position_shape")
 
 
+def check_min_position_lifetime(policy, position, override_reason=None):
+    override_reason = override_reason.strip() if override_reason is not None else None
+    if override_reason == "":
+        raise RuntimeError("invalid_override_min_lifetime")
+    min_hours = policy.get("min_position_lifetime_hours")
+    if min_hours is None:
+        return override_reason
+    min_hours = float(min_hours)
+    if min_hours <= 0 or override_reason:
+        return override_reason
+    try:
+        current = packet()
+        latest_positions = (current.get("derived") or {}).get("positions") or []
+        latest = next((row for row in latest_positions if row.get("position") == position), None)
+    except Exception:
+        # anti-churn gate, not a safety gate: unreadable packet state must not block management
+        return None
+    if latest and (latest.get("out_of_range") or latest.get("economically_out_of_range")):
+        return None
+    registry = load_invalidation_registry()
+    entry = registry.get(position) if isinstance(registry.get(position), dict) else {}
+    if entry.get("breached_ms") is not None:
+        return None
+    opened_ms = entry.get("opened_ms")
+    if isinstance(opened_ms, bool) or not isinstance(opened_ms, (int, float)):
+        opened_ms = None
+    if opened_ms is None:
+        path = ROOT / "history/position_ledger.jsonl"
+        if path.is_file():
+            try:
+                with path.open() as handle:
+                    for line in handle:
+                        if not line.strip():
+                            continue
+                        try:
+                            row = json.loads(line)
+                        except Exception:
+                            continue
+                        if row.get("position") != position:
+                            continue
+                        first_seen = row.get("first_seen_ms")
+                        if not isinstance(first_seen, bool) and isinstance(first_seen, (int, float)):
+                            opened_ms = first_seen
+                        break
+            except Exception:
+                opened_ms = None
+    if opened_ms is None:
+        return None
+    age_hours = (int(time.time() * 1000) - float(opened_ms)) / 3600000.0
+    if age_hours < min_hours:
+        raise SystemExit(fail(
+            "position_below_min_lifetime",
+            age_hours=round(age_hours, 3),
+            min_hours=min_hours,
+            position=position,
+        ))
+    return None
+
+
 def exposure_for_swap(side, raw_amount):
     raw = nonneg_int(raw_amount, "raw_amount", positive=True)
     return token_value(BASE if side in ("base_to_usdc", "hype_to_usdc") else QUOTE, raw, BASE_DECIMALS if side in ("base_to_usdc", "hype_to_usdc") else 6, latest_base_price())
@@ -1078,11 +1141,13 @@ def main():
     close.add_argument("--pool", required=True)
     close.add_argument("--position", required=True)
     close.add_argument("--bps", default="10000")
+    close.add_argument("--override-min-lifetime")
     close.add_argument("--submit", action="store_true")
     rebalance = commands.add_parser("rebalance")
     add_enter_arguments(rebalance)
     rebalance.add_argument("--position", required=True)
     rebalance.add_argument("--remove-bps", default="10000")
+    rebalance.add_argument("--override-min-lifetime")
     rebalance.add_argument("--submit", action="store_true")
     resume = commands.add_parser("rebalance_resume")
     resume.add_argument("--intent-id", required=True)
@@ -1164,7 +1229,10 @@ def main():
         elif args.action == "close":
             valid_bps(args.bps, full_close=True)
             check_common("close", pool=args.pool, position=args.position)
+            min_lifetime_override = check_min_position_lifetime(policy, args.position, args.override_min_lifetime)
             payload = {"action": "close", "pool": args.pool, "position": args.position, "bps": "10000", "submit": bool(args.submit), "pendingPath": str(ROOT / "state/pending_transactions.json")}
+            if min_lifetime_override:
+                payload["overrideMinLifetimeReason"] = min_lifetime_override
             warning = position_sync_warning_for_decrease()
             if warning:
                 payload["positionSyncWarning"] = warning
@@ -1187,6 +1255,7 @@ def main():
             total_y = nonneg_int(args.total_y_amount, "total_y_amount")
             exposure = exposure_for_enter(args.pool, total_x, total_y)
             check_common("rebalance", pool=args.pool, position=args.position)
+            min_lifetime_override = check_min_position_lifetime(policy, args.position, args.override_min_lifetime)
             if exposure > float(policy.get("max_usd_per_position", 250)):
                 raise RuntimeError("max_usd_per_position_exceeded")
             add = {
@@ -1202,6 +1271,8 @@ def main():
                 "rebalance_add": add, "optional_swap": "not_automatic", "submit": bool(args.submit),
                 "pendingPath": str(ROOT / "state/pending_transactions.json"),
             }
+            if min_lifetime_override:
+                payload["overrideMinLifetimeReason"] = min_lifetime_override
             intent_id = make_intent("rebalance", payload, args.submit, status="rebalance_remove_intent", step="remove")
 
         elif args.action == "rebalance_resume":
