@@ -115,7 +115,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Invalidation: economically out of range > 2h, or realized vol regime jumps to `volatile` while position width was sized for `calm`.
 - Compare own `position_fee_velocity` against pool fee velocity share; persistent underearning while in range is evidence the width or pool is wrong.
 
-**Outcome evidence:** none yet — this card exists to generate it. Grade every position tagged `two_sided_spot_lp` in the scorecard.
+**Outcome evidence (scorecard 2026-07-04):** n=7 (6 closed + 1 open), closed cohort avg active-at-bin 100%, fee yield ~0.61%/day on ledger; `pnl_vs_hold_at_entry_usd` positive on closed legs but portfolio **primary** grade `pnl_vs_hold_hype` still −$72 vs hold-HYPE on equity curve — IL/drift on rally dominates headline equity. Grade management: operator reset closed five-stack; anti-incumbency close on 2CmfH9 when live velocity hit earnings floor; new EKBt entry ~$200 r24 with weak m5 flow sized down. Do not treat pool fee spikes as add authority when position_fee_velocity is near floor (latest wake ~0.00014/h with 6h grace clock).
 
 ## one_sided_hype_ask_lp
 
