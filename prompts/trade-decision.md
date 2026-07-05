@@ -32,6 +32,7 @@ Structure playbook (evidence, not authority):
 - Trend `down`: one-sided USDC bid only with stabilization evidence; otherwise hold/no_action.
 - In strength, avoid opening fresh one-sided USDC bids unless there is separate stabilization/reversal evidence.
 - The regime label never overrides executor gates, source/pending/emergency checks, sizing caps, simulation, or invalidation discipline.
+- Prefer scheduling entries/adds ahead of historically strong fee hours and avoid historically weak hours (`research/market_trends.json` `fee_timing.best_hours_utc` / `worst_hours_utc`), citing the UTC hours in the rationale when timing influences the decision.
 
 Trade-offs and edge cases:
 

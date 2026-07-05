@@ -24,6 +24,7 @@ Lesson audit (mandatory every run):
 Mandatory sections:
 1. trade_assessment: entries, holds, closes, rebalances, claims, swaps, execution quality, fees, PnL, risk decisions, and repeated mistakes since the prior reflection. Assess successful and unsuccessful trades against `pnl_vs_hold_at_entry_usd` per position and `pnl_vs_hold_hype` at portfolio level — not fees or realized PnL alone.
 2. missed_opportunity_review: every five-minute snapshot, including non-wakes and no_action decisions. Separate true missed opportunities/risk misses from correctly ignored quiet or unsafe periods.
+- In missed_opportunity_review, grade `suppressed_by_healthy_book` wakes from stored evaluations: a suppressed wake that preceded a missed management need within the window is evidence to shorten `healthy_book_coalesce_seconds` (replay-test before editing config, as with any wake change).
 
 After both sections:
 - Compare useful wakes, false wakes, no_action choices, non-wakes, missed opportunities, and policy changes.
