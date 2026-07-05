@@ -208,13 +208,34 @@ def cached_daily_htf(endpoint, symbol, source):
     except Exception:
         return _cache_with_staleness(cached, now) if isinstance(cached, dict) else None
 
+def _collect_binance_perp(symbol):
+    q=urllib.parse.urlencode({'symbol':symbol}); out={'lastFundingRate':None,'markPrice':None,'indexPrice':None,'nextFundingTime':None,'openInterest':None}
+    try:
+        premium=http_json('https://fapi.binance.com/fapi/v1/premiumIndex?'+q)
+        out['lastFundingRate']=premium.get('lastFundingRate'); out['markPrice']=premium.get('markPrice'); out['indexPrice']=premium.get('indexPrice'); out['nextFundingTime']=premium.get('nextFundingTime')
+    except Exception:
+        pass
+    try:
+        oi=http_json('https://fapi.binance.com/fapi/v1/openInterest?'+q)
+        out['openInterest']=oi.get('openInterest')
+    except Exception:
+        pass
+    return out
+
+def _derive_perp(bd):
+    raw=(bd or {}).get('_perp') or {}
+    mark=_float(raw.get('markPrice'), None); index=_float(raw.get('indexPrice'), None)
+    basis_bps=round((mark-index)/index*1e4, 2) if mark is not None and index not in (None, 0) else None
+    return {'funding_rate':_float(raw.get('lastFundingRate'), None),'next_funding_ms':_int_or_none(raw.get('nextFundingTime')),'basis_bps':basis_bps,'open_interest':_float(raw.get('openInterest'), None)}
+
 def collect_binance():
     cfg=load_json(Path('config/trading_limits.json'), {})
     market_cfg=cfg.get('market_data') or {}
     symbol=(market_cfg.get('binance_symbol') or '').strip().upper()
     market=(market_cfg.get('binance_market') or 'spot').strip().lower()
     if symbol:
-        if market in ('futures_usdm','usdm_futures','fapi','perp','perpetual'):
+        futures=market in ('futures_usdm','usdm_futures','fapi','perp','perpetual')
+        if futures:
             endpoint='https://fapi.binance.com/fapi/v1/klines'
             source='binance_usdm_futures'
         else:
@@ -223,6 +244,7 @@ def collect_binance():
         q=urllib.parse.urlencode({'symbol':symbol,'interval':'5m','limit':'96'})
         data=summarize_ohlcv(http_json(endpoint+'?'+q))
         data['source']=source; data['symbol']=symbol; data['market']=market; data['endpoint']=endpoint
+        if futures: data['_perp']=_collect_binance_perp(symbol)
         data['htf']=cached_daily_htf(endpoint, symbol, source)
         return data
     return _token_stats_market_data()
@@ -438,7 +460,8 @@ def mark_close_events_seen(event_ids):
 
 def add_histories(packet, prev_packet):
     prevd=(prev_packet or {}).get('derived') or {}; d=packet['derived']; old_hist=prevd.get('short_history') or {}
-    d['short_history']={'base_price_usd':(old_hist.get('base_price_usd') or old_hist.get('sol_price_usd') or [])[-11:]+[d.get('base_price_usd')],'tvl_usd':(old_hist.get('tvl_usd') or [])[-11:]+[sum(p.get('tvl_usd') or 0 for p in d.get('pools',[]))],'claimable_fee_usd':(old_hist.get('claimable_fee_usd') or [])[-11:]+[sum(p.get('claimable_fee_usd') or 0 for p in d.get('positions',[]))]}
+    perp=(d.get('market') or {}).get('perp') or {}
+    d['short_history']={'base_price_usd':(old_hist.get('base_price_usd') or old_hist.get('sol_price_usd') or [])[-11:]+[d.get('base_price_usd')],'tvl_usd':(old_hist.get('tvl_usd') or [])[-11:]+[sum(p.get('tvl_usd') or 0 for p in d.get('pools',[]))],'claimable_fee_usd':(old_hist.get('claimable_fee_usd') or [])[-11:]+[sum(p.get('claimable_fee_usd') or 0 for p in d.get('positions',[]))],'open_interest':(old_hist.get('open_interest') or [])[-11:]+[perp.get('open_interest')],'funding_rate':(old_hist.get('funding_rate') or [])[-11:]+[perp.get('funding_rate')]}
     prev_ts=(prev_packet or {}).get('ts_ms'); dt=max((packet['ts_ms']-prev_ts)/1000,1) if prev_ts else None
     for pos in d.get('positions',[]) or []:
         delta=pos.get('claimable_fee_delta_usd')
@@ -477,7 +500,8 @@ def derive_packet(sources, authoritative_positions):
     base_price=price_j or price_b; complete=sources.get('meteora',{}).get('ok') and sources.get('rpc_wallet_public',{}).get('ok')
     pools, positions, closed, pair_errors, close_event_ids=enrich_meteora(sources, base_price, authoritative_positions, bool(complete))
     wallet=sources.get('rpc_wallet_public',{}).get('data')
-    return {'base_symbol':BASE_SYMBOL,'quote_symbol':QUOTE_SYMBOL,'pair':PAIR,'base_price_usd':base_price,'hype_price_usd':base_price,'price_source_disagreement_bps':abs(bps_change(price_j, price_b) or 0) if price_b and price_j else None,'market':bd,'jupiter':jd,'pools':pools,'positions':positions,'closed_positions':closed,'close_event_ids':close_event_ids,'pair_errors':pair_errors,'wallet':wallet,'position_read_complete':bool(complete),'inventory':derived_inventory(wallet, positions, base_price)}
+    market=dict(bd) if bd else {}; market.pop('_perp', None); market['perp']=_derive_perp(bd)
+    return {'base_symbol':BASE_SYMBOL,'quote_symbol':QUOTE_SYMBOL,'pair':PAIR,'base_price_usd':base_price,'hype_price_usd':base_price,'price_source_disagreement_bps':abs(bps_change(price_j, price_b) or 0) if price_b and price_j else None,'market':market,'jupiter':jd,'pools':pools,'positions':positions,'closed_positions':closed,'close_event_ids':close_event_ids,'pair_errors':pair_errors,'wallet':wallet,'position_read_complete':bool(complete),'inventory':derived_inventory(wallet, positions, base_price)}
 
 def validate_policy(policy):
     if not all(k in policy for k in ['schema_version','enabled_conditions','cooldown_seconds']): raise ValueError('missing required wake policy fields')
@@ -832,9 +856,10 @@ def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
         breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now, limits)
         reasons.extend(breach_reasons)
     if apply_cd: reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now, load_json(Path('state/wake_cooldowns.json'), {}))
-    d=packet.get('derived') or {}; m=d.get('market') or {}
+    d=packet.get('derived') or {}; m=d.get('market') or {}; perp=m.get('perp') or {}; oi_hist=(d.get('short_history') or {}).get('open_interest') or []
+    oi_change_pct=pct_change(oi_hist[-1], oi_hist[-2]) if len(oi_hist) >= 2 else None
     t=load_json(Path('research/market_trends.json'), {}) if external_state else {}; regime={'trend':(t.get('trend_regime_now') or {}).get('regime'),'vol':(t.get('volatility_regime_now') or {}).get('regime')} if external_state else None
-    wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'inventory':d.get('inventory'),'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
+    wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'inventory':d.get('inventory'),'perp':{'funding_rate':perp.get('funding_rate'),'basis_bps':perp.get('basis_bps'),'oi_change_pct':oi_change_pct},'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
     if cooldown_state is not None: wake['_cooldown_state']=cooldown_state
     if registry_state is not None: wake['_invalidation_registry_state']=registry_state
     if wake_condition_state is not None and external_state: wake['_wake_condition_state']=wake_condition_state

@@ -36,6 +36,23 @@ class WakePolicyTests(unittest.TestCase):
         self.assertAlmostEqual(inv['usdc_exposure_usd'], 150.0)
         self.assertAlmostEqual(inv['hype_share_pct'], round(100 * 150.0 / 305.0, 2))
         self.assertAlmostEqual(inv['inventory_gap_pct'], round(100 - inv['hype_share_pct'], 2))
+    def test_compact_context_perp_fields(self):
+        pkt=self.make_packet()
+        pkt['derived']['market']['perp']={'funding_rate':0.00005,'basis_bps':12.5,'open_interest':5240000.0}
+        pkt['derived']['short_history']={'open_interest':[5000000.0,5240000.0],'funding_rate':[0.00004,0.00005]}
+        ev=mw.evaluate(pkt, {'enabled_conditions':[], 'cooldown_seconds':0}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
+        perp=ev['compact_context']['perp']
+        self.assertEqual(perp['funding_rate'], 0.00005)
+        self.assertEqual(perp['basis_bps'], 12.5)
+        self.assertAlmostEqual(perp['oi_change_pct'], 4.8)
+    def test_compact_context_perp_oi_change_none_without_history(self):
+        pkt=self.make_packet()
+        pkt['derived']['market']['perp']={'funding_rate':None,'basis_bps':None,'open_interest':None}
+        ev=mw.evaluate(pkt, {'enabled_conditions':[], 'cooldown_seconds':0}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
+        perp=ev['compact_context']['perp']
+        self.assertIsNone(perp['funding_rate'])
+        self.assertIsNone(perp['basis_bps'])
+        self.assertIsNone(perp['oi_change_pct'])
     def test_invalidation_breach_before_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()

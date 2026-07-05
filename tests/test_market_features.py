@@ -121,4 +121,69 @@ class MarketFeatureTests(unittest.TestCase):
         pools, _, _, _, _ = mw.enrich_meteora({'meteora': {'data': [pool]}}, 10, [], True)
 
         self.assertIsNone(pools[0]['active_bin_depth_usd'])
+
+    def test_collect_binance_perp_fields(self):
+        calls=[]
+        def fake_http(url, **_kwargs):
+            calls.append(url)
+            if 'premiumIndex' in url:
+                return {'lastFundingRate':'0.00005','markPrice':'100.5','indexPrice':'100.0','nextFundingTime':1700000000000}
+            if 'openInterest' in url:
+                return {'openInterest':'5240000'}
+            kl=[]
+            for i in range(96):
+                close=60+i*0.05
+                kl.append([0, str(close), str(close+0.1), str(close-0.1), str(close), "10", 0, str(1000+i), 1, "5", "500", "0"])
+            return kl
+        old=mw.ROOT
+        with tempfile.TemporaryDirectory() as td:
+            mw.ROOT=Path(td); (mw.ROOT/'config').mkdir()
+            (mw.ROOT/'config/trading_limits.json').write_text(json.dumps({'market_data':{'binance_symbol':'HYPEUSDT','binance_market':'futures_usdm'}}))
+            with mock.patch.object(mw, 'http_json', side_effect=fake_http), mock.patch.object(mw, 'cached_daily_htf', return_value=None):
+                data=mw.collect_binance()
+        mw.ROOT=old
+        self.assertTrue(any('premiumIndex' in u for u in calls))
+        self.assertTrue(any('openInterest' in u for u in calls))
+        self.assertEqual(data['_perp']['lastFundingRate'], '0.00005')
+        self.assertEqual(data['_perp']['openInterest'], '5240000')
+
+    def test_derive_packet_perp_basis_and_histories(self):
+        sources={'market_data':{'ok':True,'data':{'price':100.0,'_perp':{'lastFundingRate':'0.0001','nextFundingTime':1700000000000,'markPrice':'101.0','indexPrice':'100.0','openInterest':'5000000'}}},'jupiter':{'ok':False},'meteora':{'ok':False},'pool_market':{'ok':False},'rpc_wallet_public':{'ok':False}}
+        derived=mw.derive_packet(sources, [])
+        perp=derived['market']['perp']
+        self.assertEqual(perp['funding_rate'], 0.0001)
+        self.assertEqual(perp['next_funding_ms'], 1700000000000)
+        self.assertEqual(perp['basis_bps'], 100.0)
+        self.assertEqual(perp['open_interest'], 5000000.0)
+        self.assertNotIn('_perp', derived['market'])
+        packet={'ts_ms':2000,'derived':derived}
+        mw.add_histories(packet, {'ts_ms':1000,'derived':{'short_history':{'open_interest':[4800000.0],'funding_rate':[0.00008]}}})
+        hist=packet['derived']['short_history']
+        self.assertEqual(hist['open_interest'], [4800000.0, 5000000.0])
+        self.assertEqual(hist['funding_rate'], [0.00008, 0.0001])
+
+    def test_collect_binance_perp_fetch_failure_does_not_break_source(self):
+        def fake_http(url, **_kwargs):
+            if 'premiumIndex' in url or 'openInterest' in url:
+                raise RuntimeError('perp down')
+            kl=[]
+            for i in range(96):
+                close=60+i*0.05
+                kl.append([0, str(close), str(close+0.1), str(close-0.1), str(close), "10", 0, str(1000+i), 1, "5", "500", "0"])
+            return kl
+        old=mw.ROOT
+        with tempfile.TemporaryDirectory() as td:
+            mw.ROOT=Path(td); (mw.ROOT/'config').mkdir()
+            (mw.ROOT/'config/trading_limits.json').write_text(json.dumps({'market_data':{'binance_symbol':'HYPEUSDT','binance_market':'futures_usdm'}}))
+            with mock.patch.object(mw, 'http_json', side_effect=fake_http), mock.patch.object(mw, 'cached_daily_htf', return_value=None):
+                data=mw.collect_binance()
+                src=mw.source_result('market_data', lambda: data)
+        mw.ROOT=old
+        self.assertTrue(src['ok'])
+        self.assertIsNotNone(data['rsi']['current'])
+        self.assertIsNone(data['_perp']['lastFundingRate'])
+        self.assertIsNone(data['_perp']['openInterest'])
+        perp=mw.derive_packet({'market_data':src,'jupiter':{'ok':False},'meteora':{'ok':False},'pool_market':{'ok':False},'rpc_wallet_public':{'ok':False}}, [])['market']['perp']
+        self.assertIsNone(perp['funding_rate'])
+        self.assertIsNone(perp['open_interest'])
 if __name__=='__main__': unittest.main()
