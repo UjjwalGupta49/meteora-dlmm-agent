@@ -868,7 +868,7 @@ def persist_cooldown_state(state):
     if state is not None: write_json(Path('state/wake_cooldowns.json'), state)
 
 def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
-    now=now_ms(); registry_state=None; wake_condition_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; cooldown_state=None
+    now=now_ms(); registry_state=None; wake_condition_state=None; reasons=raw_reasons(packet, policy, limits, now, external_state=external_state); suppressed=[]; suppressed_healthy=[]; cooldown_state=None
     enabled=set(policy.get('enabled_conditions') or []); tick_ms=now if external_state else int(packet.get('ts_ms') or now)
     needs_wake_state='entry_opportunity' in enabled or ('fee_velocity_change' in enabled and _fee_velocity_sustained_ticks(policy)>1)
     if needs_wake_state:
@@ -892,11 +892,36 @@ def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
     if external_state and 'invalidation_breach' in set(policy.get('enabled_conditions') or []):
         breach_reasons, registry_state=track_invalidation_breaches((packet.get('derived') or {}).get('positions') or [], now, limits)
         reasons.extend(breach_reasons)
-    if apply_cd: reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now, load_json(Path('state/wake_cooldowns.json'), {}))
+    prior_cooldown_state=None
+    if apply_cd:
+        prior_cooldown_state=load_json(Path('state/wake_cooldowns.json'), {})
+        if not isinstance(prior_cooldown_state,dict): prior_cooldown_state={}
+        reasons, suppressed, cooldown_state=apply_cooldown(reasons, policy, now, prior_cooldown_state)
+    if apply_cd and external_state and reasons:
+        try: coalesce_ms=int(policy.get('healthy_book_coalesce_seconds') or 0)*1000
+        except Exception: coalesce_ms=0
+        if coalesce_ms>0:
+            state=wake_condition_state if isinstance(wake_condition_state,dict) else load_json(Path('state/wake_condition_state.json'), {})
+            last_wake=_int_or_none((state or {}).get('last_agent_wake_ms'))
+            d=packet.get('derived') or {}; opportunistic={'fee_velocity_change','volume_growth','material_price_move','claim_fees_due'}
+            pending,pending_error=load_json_checked(Path('state/pending_transactions.json'), [], expected_type=list, empty_is_error=True, missing_is_error=True)
+            active_pending=[] if pending_error else [p for p in pending if isinstance(p,dict) and p.get('status') in ACTIVE_PENDING_STATUSES and not p.get('manual_review_required')]
+            positions=d.get('positions') or []
+            healthy=not d.get('pair_errors') and not pending_error and not active_pending and all(p.get('active_liquidity_in_range') is True and not p.get('economically_out_of_range') and not p.get('newly_out_of_range') and not p.get('newly_inactive_at_active_bin') for p in positions)
+            if last_wake is not None and now-last_wake<coalesce_ms and all(r.get('code') in opportunistic for r in reasons) and healthy:
+                suppressed_healthy=[{'code':r.get('code'),'fingerprint':fingerprint(r),'last_ms':last_wake} for r in reasons]
+                reasons=[]
+                cooldown_state=prior_cooldown_state
+                wake_condition_state=state
+    if external_state and reasons:
+        state=wake_condition_state if isinstance(wake_condition_state,dict) else load_json(Path('state/wake_condition_state.json'), {})
+        state=dict(state) if isinstance(state,dict) else {}
+        state['last_agent_wake_ms']=now
+        wake_condition_state=state
     d=packet.get('derived') or {}; m=d.get('market') or {}; perp=m.get('perp') or {}; oi_hist=(d.get('short_history') or {}).get('open_interest') or []
     oi_change_pct=pct_change(oi_hist[-1], oi_hist[-2]) if len(oi_hist) >= 2 else None
     t=load_json(Path('research/market_trends.json'), {}) if external_state else {}; regime={'trend':(t.get('trend_regime_now') or {}).get('regime'),'vol':(t.get('volatility_regime_now') or {}).get('regime')} if external_state else None
-    wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'inventory':d.get('inventory'),'perp':{'funding_rate':perp.get('funding_rate'),'basis_bps':perp.get('basis_bps'),'oi_change_pct':oi_change_pct},'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
+    wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'suppressed_by_healthy_book':suppressed_healthy,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'inventory':d.get('inventory'),'perp':{'funding_rate':perp.get('funding_rate'),'basis_bps':perp.get('basis_bps'),'oi_change_pct':oi_change_pct},'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
     if cooldown_state is not None: wake['_cooldown_state']=cooldown_state
     if registry_state is not None: wake['_invalidation_registry_state']=registry_state
     if wake_condition_state is not None and external_state: wake['_wake_condition_state']=wake_condition_state

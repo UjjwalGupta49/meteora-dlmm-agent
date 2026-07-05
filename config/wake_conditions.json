@@ -33,6 +33,7 @@
   "fee_velocity_sustained_ticks": 2,
   "flat_entry_review_interval_seconds": 3600,
   "flat_entry_review_wakes": true,
+  "healthy_book_coalesce_seconds": 5400,
   "inventory_min_equity_usd": 200,
   "inventory_min_hype_share_pct": 70,
   "inventory_review_interval_seconds": 21600,

@@ -14,12 +14,81 @@ class WakePolicyTests(unittest.TestCase):
         mw.ROOT=self.old; self.td.cleanup()
     def make_packet(self):
         return {'sources': {'binance': {'ok': True, 'data': {}}, 'jupiter': {'ok': True, 'data': {}}, 'meteora': {'ok': True, 'data': []}}, 'derived': {'market': {'price_returns_bps': {'5m': 100}, 'volume_growth_ratio': 1.0}, 'price_source_disagreement_bps': 1}}
+    def _healthy_book_position(self, **overrides):
+        pos={'position':'P1','pool':'POOL','in_range':True,'active_liquidity_in_range':True,'economically_out_of_range':False,'newly_out_of_range':False,'newly_inactive_at_active_bin':False}
+        pos.update(overrides)
+        return pos
+    def _healthy_book_packet(self, positions=None):
+        pkt=self.make_packet()
+        pkt['derived']['pair_errors']=[]
+        pkt['derived']['positions']=positions if positions is not None else [self._healthy_book_position()]
+        pkt['derived']['market']['volume_growth_ratio']=3.0
+        pkt['derived']['market']['volume_usd_5m']=20000
+        return pkt
+    def _healthy_book_policy(self, include_window=True, enabled=None):
+        pol={'enabled_conditions':enabled or ['material_price_move','volume_growth'],'cooldown_seconds':0,'schema_version':1,'material_price_move_bps_5m':60,'volume_growth_ratio':2.0,'volume_min_usd_5m':10000}
+        if include_window: pol['healthy_book_coalesce_seconds']=5400
+        return pol
+    def _write_recent_agent_wake(self, now, delta_ms=1000):
+        (mw.ROOT/'state/wake_condition_state.json').write_text(json.dumps({'last_agent_wake_ms':now-delta_ms}))
     def test_material_price_wakes(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':['material_price_move'], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180})
         self.assertTrue(ev['wakeAgent'])
     def test_false_without_conditions(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':[], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180})
         self.assertFalse(ev['wakeAgent'])
+    def test_healthy_book_recent_opportunistic_wake_coalesces(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertFalse(ev['wakeAgent'])
+        self.assertEqual({r['code'] for r in ev['suppressed_by_healthy_book']}, {'material_price_move','volume_growth'})
+        self.assertEqual(ev['reasons'], [])
+        self.assertEqual(ev.get('_cooldown_state'), {})
+    def test_healthy_book_stale_agent_wake_passes_heartbeat(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now, delta_ms=5400*1000+1)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_mixed_risk_reason_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        pos=self._healthy_book_position(edge_distance_bps=20, edge_pct=10.0)
+        policy=self._healthy_book_policy(enabled=['material_price_move','volume_growth','position_range_risk'])
+        policy['position_near_edge_bps']=40
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet([pos]), policy, {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertIn('position_near_edge', {r['code'] for r in ev['reasons']})
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_unhealthy_position_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        pos=self._healthy_book_position(economically_out_of_range=True)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet([pos]), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_active_pending_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        (mw.ROOT/'state/pending_transactions.json').write_text(json.dumps([{'idempotency_key':'op1','status':'submitted'}]))
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_config_absent_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(include_window=False), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_replay_mode_does_not_coalesce(self):
+        now=1_700_000_000_000
+        policy=self._healthy_book_policy()
+        policy['_transient_wake_condition_state']={'last_agent_wake_ms':now-1000}
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), policy, {'max_data_age_seconds':180}, external_state=False)
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
     def test_compact_context_regime_is_none_in_replay_mode(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':['material_price_move'], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
         self.assertIsNone(ev['compact_context']['regime'])
