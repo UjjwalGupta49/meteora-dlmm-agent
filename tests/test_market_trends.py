@@ -47,6 +47,22 @@ class TrendsTests(unittest.TestCase):
         self.assertEqual(mt.trend_regime_now({'6h': {'price_return_pct': 0.9}, '24h': {'price_return_pct': 2.5}})['regime'], 'flat')
         self.assertEqual(mt.trend_regime_now({'6h': {'price_return_pct': 1.2}}), {})
 
+    def test_structure_regime_detects_up_grind(self):
+        specs = [(100.0 + i * 0.1, 10.0, 100.0) for i in range(24 * 12)]
+        rows = rows_from(specs)
+        out = mt.build(rows, now_ms=rows[-1]['ts_ms'])
+        self.assertAlmostEqual(out['horizons']['6h']['trend_efficiency'], 1.0)
+        self.assertAlmostEqual(out['horizons']['24h']['trend_efficiency'], 1.0)
+        self.assertFalse(out['structure_regime_now']['suits_two_sided'])
+
+    def test_structure_regime_detects_oscillation(self):
+        specs = [(100.0 + (0.1 if i % 2 else 0.0), 10.0 if i % 2 else -10.0, 100.0) for i in range(24 * 12)]
+        rows = rows_from(specs)
+        out = mt.build(rows, now_ms=rows[-1]['ts_ms'])
+        self.assertLess(out['horizons']['6h']['trend_efficiency'], 0.02)
+        self.assertAlmostEqual(out['horizons']['24h']['trend_efficiency'], 0.0)
+        self.assertTrue(out['structure_regime_now']['suits_two_sided'])
+
     def test_build_horizons_and_fee_timing(self):
         now = 1_000_000_000_000 + 73 * 3600 * 1000
         rows = rows_from([(100.0 + i * 0.01, 5.0, 100.0 + i) for i in range(73 * 12)])
