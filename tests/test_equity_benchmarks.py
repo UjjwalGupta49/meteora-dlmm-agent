@@ -143,6 +143,37 @@ class PassiveLpBenchmarkTests(unittest.TestCase):
             self.assertIn('bench_hold_hype', rows[-1])
             self.assertIn('pnl_vs_hold_hype', rows[-1])
 
+    def test_hype_inventory_and_equity_fields(self):
+        pkt = {
+            'ts_ms': 1_700_000_000_000,
+            'derived': {
+                'hype_price_usd': 50.0,
+                'wallet': {'usdc_balance': 100.0, 'hype_balance': 1.0, 'sol_balance': 0.5},
+                'positions': [
+                    {
+                        'tokenX_ui': 2.0,
+                        'tokenY_ui': 50.0,
+                        'value_usd': 150.0,
+                        'claimable_fee_usd': 5.0,
+                    }
+                ],
+            },
+        }
+        mark = em.compute_mark(pkt)
+        self.assertAlmostEqual(mark['hype_exposure_usd'], 150.0)
+        self.assertAlmostEqual(mark['hype_share_pct'], round(100 * 150.0 / 305.0, 2))
+        self.assertAlmostEqual(mark['inventory_gap_pct'], round(100 - mark['hype_share_pct'], 2))
+        self.assertAlmostEqual(mark['equity_hype'], round(305.0 / 50.0, 6))
+        row = em.with_benchmarks(mark, {
+            'inception_ts_ms': 0,
+            'total_usd': 305.0,
+            'hype_price_usd': 50.0,
+            'passive_lp_fees_usd': 0.0,
+            'passive_lp_last_ts_ms': 0,
+        })
+        self.assertIn('hype_share_pct', row)
+        self.assertIn('equity_hype', row)
+
 
 if __name__ == '__main__':
     unittest.main()
