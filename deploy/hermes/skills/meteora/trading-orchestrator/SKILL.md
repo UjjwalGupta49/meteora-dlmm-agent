@@ -34,7 +34,7 @@ Allowed decisions: `enter`, `hold`, `close`, `rebalance`, `claim_fees`, `swap`, 
 ## Mandatory live safety
 - Universe is the pair and pools configured in `config/trading_limits.json` (currently Meteora DLMM HYPE/USDC only).
 - Hard limits are in `config/trading_limits.json`; reflection may not weaken them.
-- Enforce max $250 per position by default. Multiple active positions are allowed when each candidate position, source quality, pending-transaction state, and executor safety checks pass. Enforce a portfolio-level exposure cap only if max_total_exposure_usd is separately configured.
+- Enforce the `config/trading_limits.json` `max_usd_per_position` cap. Multiple active positions are allowed when each candidate position, source quality, pending-transaction state, and executor safety checks pass. Enforce a portfolio-level exposure cap only if max_total_exposure_usd is separately configured.
 - Emergency stop, stale-data checks, source disagreement checks, simulation, confirmation, and pending-transaction reconciliation are mandatory.
 - Private key material may be read only by `scripts/execution.py` or a narrow execution subprocess at the last responsible moment.
 - Never print or log secrets, signed transaction bytes, private-key material, headers, or full URLs with secret query params.

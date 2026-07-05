@@ -57,7 +57,7 @@ Only active, non-expired `consider_enter` should wake trader through `strategy_r
 
 ## Bootstrap low-criteria probe mode
 
-`low_criteria_probe_lp` may write active `consider_enter` recommendations with max_usd <= 250 when gates are clean. Live trading uses these as advisory context; multiple positions are allowed. These recommendations still never bypass stale/source/pending/emergency/sizing/simulation/executor gates.
+`low_criteria_probe_lp` may write active `consider_enter` recommendations with `max_usd` up to `config/trading_limits.json` `max_usd_per_position` when gates are clean. Live trading uses these as advisory context; multiple positions are allowed. These recommendations still never bypass stale/source/pending/emergency/sizing/simulation/executor gates.
 
 ## Position range/liquidity status fields
 
