@@ -30,7 +30,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 **Default behavior**
 - If flat, no pending transaction, fresh coherent data, source disagreement within limit, SOL reserve >= 0.25, and no emergency stop: evaluate a probe entry against the capital-posture doctrine in `/root/meteora-agent/.hermes.md` — enter when expected position fees clear expected IL + costs; otherwise a journaled cash posture is a valid outcome.
 - Do not require perfect RSI/MACD, positive momentum, or lab `consider_enter` alignment. Those signals may shape the range and amount. Size expresses conviction within the configured cap; weak or mixed evidence sizes down.
-- Per-position cap $250. Multiple concurrent positions allowed. USDC-only, HYPE-only, or mixed adds are all allowed when gates pass; choose intentionally and record why.
+- Per-position cap is `config/trading_limits.json` `max_usd_per_position`. Multiple concurrent positions allowed. USDC-only, HYPE-only, or mixed adds are all allowed when gates pass; choose intentionally and record why.
 - Prefer considering mixed/two-sided inventory before defaulting to a one-sided add, because a single-sided SpotBalanced entry is an edge/directional bet: with only USDC or only HYPE, owned liquidity sits on one side of the formal range and the active bin is effectively at/near the owned-liquidity edge. Jupiter swaps are available for HYPE/USDC inventory shaping using the same Meteora mints; do not force swaps, and do not add a separate Jupiter simulation step. If choosing one-sided, record the expected price direction, why edge exposure is intended, and why unused-liquidity/inactive-at-active-bin risk is acceptable for this packet.
 - Range width expresses the thesis, chosen fresh every entry: expecting stable/ranging price -> concentrate into a narrow range; expecting movement -> widen. There is no default or known-safe width - use volatility evidence, record the radius and reason, and note that widths the ledger has never tried have extra learning value.
 
@@ -89,7 +89,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Range would likely become inactive quickly.
 
 **Sizing/range**
-- Default advisory max: use up to the configured per-position cap ($250 currently) when hard gates are clean; controlled weakness should widen downside tolerance or reduce aggressiveness, not impose a lower strategy cap.
+- Default advisory max: use up to `config/trading_limits.json` `max_usd_per_position` when hard gates are clean; controlled weakness should widen downside tolerance or reduce aggressiveness, not impose a lower strategy cap.
 - Use smaller size and wider downside-tolerant range than momentum entries only when live context warrants extra caution.
 
 **Current learned note**

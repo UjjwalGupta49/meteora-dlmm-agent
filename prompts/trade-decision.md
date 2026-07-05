@@ -20,8 +20,8 @@ Hard checks before any live action:
 - Run `python3 scripts/execution.py reconcile` first when pending records exist. Never repeat an unknown/partial operation.
 - An `invalidation_breach` wake means at least one position exceeded its recorded economically-out-of-range limit; treat that position as the first order of business before any new exposure.
 - Pending-transaction scope rule: an unresolved pending blocks only operations touching the same position or the same operation key (never retry or duplicate an unknown/partial operation). It does NOT block unrelated actions — entries, claims, closes, or rebalances on other positions pass through their own gates normally. manual_review_required records are surfaced to the human via Telegram and state/attention_queue.jsonl; they must not globally pause trading. Reconcile auto-resolves chain-definitively dropped transactions (all signatures not found after the expiry window) as expired_dropped. A stuck manual-review pending on one position means: skip that position, mention it in risk_checks, and manage the rest of the book normally.
-- Multiple active positions up to $250 each are allowed when each candidate passes gates.
-- Max $250 per position unless config/trading_limits.json was user-changed. Multiple active positions are allowed; enforce a portfolio-level cap only if max_total_exposure_usd is separately configured.
+- Multiple active positions up to the `config/trading_limits.json` `max_usd_per_position` cap are allowed when each candidate passes gates.
+- Max per-position size is `config/trading_limits.json` `max_usd_per_position` (user-owned; never weakened by the agent). Multiple active positions are allowed; enforce a portfolio-level cap only if max_total_exposure_usd is separately configured.
 - Supply explicit raw executor parameters for any action, then build, sign, simulate, submit once only when --submit is explicitly chosen and config permits, confirm, then reconcile.
 - Private key is loaded only by execution.py and its narrow signing helper at the last responsible moment. Do not print secrets.
 
@@ -38,7 +38,7 @@ Trade-offs and edge cases:
 Active portfolio review wake (`active_portfolio_review`):
 - When this wake fires (scheduled on the `active_portfolio_review_interval_seconds` cadence while at least one position is open), treat it as a mandatory strategy rethink, not a default hold.
 - Reassess whether the current strategy and each open position are working (fees, range health, PnL, fee velocity vs pool opportunity).
-- Explicitly consider: hold as-is, close, rebalance, claim, swap, add exposure on the same pool, or open additional distinct positions up to the $250 per-position cap.
+- Explicitly consider: hold as-is, close, rebalance, claim, swap, add exposure on the same pool, or open additional distinct positions up to the `config/trading_limits.json` `max_usd_per_position` cap.
 - Portfolio expansion is an option to evaluate with evidence; it is not automatic and not forbidden when gates pass.
 
 Idle wallet capital wake (`idle_wallet_capital`):
