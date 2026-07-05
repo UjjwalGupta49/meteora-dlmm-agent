@@ -181,6 +181,17 @@ def main() -> int:
     if not is_due(job, interval_hours):
         return 0
 
+    if job is not None and job.get('last_status') == 'error':
+        last_error = str(job.get('last_error') or 'unknown error')[:120]
+        notify(
+            'cron_error',
+            f'[HERMES] ⚠️ Cron job failed ({profile}/{job_id})\n'
+            f'IMPACT: {profile} job {job_id} last run failed: {last_error}\n'
+            'ACTION: Check Hermes cron logs and retry once quota/API access is restored.',
+            f'cron_error_{profile}_{job_id}',
+            21600,
+        )
+
     if codex_quota_exhausted():
         append_trigger_log({
             'event': 'learning_trigger_suppressed_quota_exhausted',
