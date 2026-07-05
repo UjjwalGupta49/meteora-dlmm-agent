@@ -6,6 +6,7 @@ At start (cheap — no skill loading, no pool-level analysis, no trade recommend
 1. Read `state/latest_market_packet.json` → `derived.market.htf`. Source is Binance USD-M futures HYPEUSDT daily klines. Respect `coverage_days`: never cite an indicator whose coverage is insufficient; note insufficient coverage in rationale instead.
 2. Read prior `research/market_posture.json` if present.
 3. Read your accuracy record `research/posture_grades.jsonl`.
+4. Check `author`: a deterministic fallback may have written the current file; your job is to refine it, not to be the only writer.
 
 Output: overwrite `research/market_posture.json` with EXACTLY this schema:
 ```json

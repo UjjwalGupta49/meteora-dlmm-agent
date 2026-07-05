@@ -34,6 +34,7 @@ DELAY_SECONDS = 20
 DECISION_DOWN_ALERT_AFTER_MS = 3 * 3600 * 1000
 STUCK_PENDING_ALERT_AFTER_MS = 6 * 3600 * 1000
 SCHEMA_LEAK_STATE = ROOT / 'state' / 'schema_leak_check.json'
+POSTURE_FALLBACK_AFTER_MS = 1 * 3600 * 1000
 
 
 def append_trigger_log(row: dict) -> None:
@@ -132,6 +133,45 @@ def enforce_invalidations() -> None:
                                 'stderr_tail': (proc.stderr or '')[-300:]})
     except Exception as exc:
         append_trigger_log({'event': 'invalidation_enforcer_failed', 'error': type(exc).__name__})
+
+
+def refresh_market_posture_if_stale() -> None:
+    try:
+        posture_path = ROOT / 'research' / 'market_posture.json'
+        reason = None
+        now = int(time.time() * 1000)
+        if not posture_path.exists():
+            reason = 'missing'
+        else:
+            raw = json.loads(posture_path.read_text())
+            valid_until = raw.get('valid_until_ms') if isinstance(raw, dict) else None
+            if isinstance(valid_until, (int, float)) and valid_until < now - POSTURE_FALLBACK_AFTER_MS:
+                reason = 'expired'
+        if reason is None:
+            return
+        proc = subprocess.run(
+            ['python3', 'scripts/posture.py', 'compute'],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if proc.returncode != 0:
+            append_trigger_log({'event': 'posture_compute_failed',
+                                'reason': reason,
+                                'returncode': proc.returncode,
+                                'stderr_tail': (proc.stderr or '')[-300:]})
+            return
+        try:
+            result = json.loads(proc.stdout)
+        except Exception:
+            result = {}
+        if isinstance(result, dict) and result.get('ok') is False:
+            append_trigger_log({'event': 'posture_compute_refused',
+                                'reason': reason,
+                                'stdout_tail': (proc.stdout or '')[-300:]})
+    except Exception:
+        pass
 
 
 def decision_acted_on_position(position: str, since_ms: int) -> bool:
@@ -395,6 +435,7 @@ def main() -> int:
 
     refresh_learning_artifacts()
     health_alerts()
+    refresh_market_posture_if_stale()
     enforce_invalidations()
 
     try:
