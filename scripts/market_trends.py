@@ -93,6 +93,8 @@ def window_summary(rows):
     prices = nums(rows, 'price')
     rets = nums(rows, 'ret_5m_bps')
     fees = nums(rows, 'fee_velocity')
+    path_length = sum(abs(r) for r in rets)
+    trend_efficiency = None if not rets else (round(abs(sum(rets)) / path_length, 3) if path_length else 0.0)
     out = {
         'snapshots': len(rows),
         'price_first': round(prices[0], 6) if prices else None,
@@ -102,6 +104,7 @@ def window_summary(rows):
         'price_low': round(min(prices), 6) if prices else None,
         'realized_vol_5m_bps': round(stdev(rets), 2) if len(rets) >= 2 else None,
         'avg_abs_ret_5m_bps': round(mean([abs(r) for r in rets]), 2) if rets else None,
+        'trend_efficiency': trend_efficiency,
         'fee_velocity_avg': round(mean(fees), 2) if fees else None,
         'fee_velocity_trend_ratio': trend_ratio(fees),
         'volume_growth_avg': round(mean(nums(rows, 'volume_growth_ratio')), 3) if nums(rows, 'volume_growth_ratio') else None,
@@ -179,6 +182,17 @@ def trend_regime_now(horizons):
             'note': 'Up requires 6h >= +1% and 24h >= +2%; down requires 6h <= -1% and 24h <= -2%. Evidence, not a rule; executor gates and live context decide.'}
 
 
+def structure_regime_now(horizons):
+    eff6 = (horizons.get('6h') or {}).get('trend_efficiency')
+    eff24 = (horizons.get('24h') or {}).get('trend_efficiency')
+    if eff6 is None or eff24 is None:
+        return {}
+    return {'trend_efficiency_6h': eff6,
+            'trend_efficiency_24h': eff24,
+            'suits_two_sided': eff6 < 0.35 and eff24 < 0.35,
+            'note': 'Two-sided chop evidence requires 6h and 24h trend_efficiency < 0.35. Evidence, not a rule; executor gates and live context decide.'}
+
+
 def build(rows, now_ms=None):
     now_ms = now_ms or int(time.time() * 1000)
     horizons = {}
@@ -197,6 +211,7 @@ def build(rows, now_ms=None):
         'fee_timing': fee_by_utc_hour(last_72h),
         'volatility_regime_now': vol_regime(last_72h),
         'trend_regime_now': trend_regime_now(horizons),
+        'structure_regime_now': structure_regime_now(horizons),
         'how_to_use': 'Research surface for trends: compare horizons for direction (e.g. 1h vs 24h fee trend), '
                       'use fee_timing for when fees actually happen, use volatility_regime_now for range-width '
                       'evidence. Cite specific numbers in decisions and proposals.',

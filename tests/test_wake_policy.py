@@ -14,15 +14,114 @@ class WakePolicyTests(unittest.TestCase):
         mw.ROOT=self.old; self.td.cleanup()
     def make_packet(self):
         return {'sources': {'binance': {'ok': True, 'data': {}}, 'jupiter': {'ok': True, 'data': {}}, 'meteora': {'ok': True, 'data': []}}, 'derived': {'market': {'price_returns_bps': {'5m': 100}, 'volume_growth_ratio': 1.0}, 'price_source_disagreement_bps': 1}}
+    def _healthy_book_position(self, **overrides):
+        pos={'position':'P1','pool':'POOL','in_range':True,'active_liquidity_in_range':True,'economically_out_of_range':False,'newly_out_of_range':False,'newly_inactive_at_active_bin':False}
+        pos.update(overrides)
+        return pos
+    def _healthy_book_packet(self, positions=None):
+        pkt=self.make_packet()
+        pkt['derived']['pair_errors']=[]
+        pkt['derived']['positions']=positions if positions is not None else [self._healthy_book_position()]
+        pkt['derived']['market']['volume_growth_ratio']=3.0
+        pkt['derived']['market']['volume_usd_5m']=20000
+        return pkt
+    def _healthy_book_policy(self, include_window=True, enabled=None):
+        pol={'enabled_conditions':enabled or ['material_price_move','volume_growth'],'cooldown_seconds':0,'schema_version':1,'material_price_move_bps_5m':60,'volume_growth_ratio':2.0,'volume_min_usd_5m':10000}
+        if include_window: pol['healthy_book_coalesce_seconds']=5400
+        return pol
+    def _write_recent_agent_wake(self, now, delta_ms=1000):
+        (mw.ROOT/'state/wake_condition_state.json').write_text(json.dumps({'last_agent_wake_ms':now-delta_ms}))
     def test_material_price_wakes(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':['material_price_move'], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180})
         self.assertTrue(ev['wakeAgent'])
     def test_false_without_conditions(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':[], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180})
         self.assertFalse(ev['wakeAgent'])
+    def test_healthy_book_recent_opportunistic_wake_coalesces(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertFalse(ev['wakeAgent'])
+        self.assertEqual({r['code'] for r in ev['suppressed_by_healthy_book']}, {'material_price_move','volume_growth'})
+        self.assertEqual(ev['reasons'], [])
+        self.assertEqual(ev.get('_cooldown_state'), {})
+    def test_healthy_book_stale_agent_wake_passes_heartbeat(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now, delta_ms=5400*1000+1)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_mixed_risk_reason_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        pos=self._healthy_book_position(edge_distance_bps=20, edge_pct=10.0)
+        policy=self._healthy_book_policy(enabled=['material_price_move','volume_growth','position_range_risk'])
+        policy['position_near_edge_bps']=40
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet([pos]), policy, {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertIn('position_near_edge', {r['code'] for r in ev['reasons']})
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_unhealthy_position_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        pos=self._healthy_book_position(economically_out_of_range=True)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet([pos]), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_active_pending_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        (mw.ROOT/'state/pending_transactions.json').write_text(json.dumps([{'idempotency_key':'op1','status':'submitted'}]))
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_config_absent_does_not_coalesce(self):
+        now=1_700_000_000_000; self._write_recent_agent_wake(now)
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), self._healthy_book_policy(include_window=False), {'max_data_age_seconds':180})
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
+    def test_healthy_book_replay_mode_does_not_coalesce(self):
+        now=1_700_000_000_000
+        policy=self._healthy_book_policy()
+        policy['_transient_wake_condition_state']={'last_agent_wake_ms':now-1000}
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            ev=mw.evaluate(self._healthy_book_packet(), policy, {'max_data_age_seconds':180}, external_state=False)
+        self.assertTrue(ev['wakeAgent'])
+        self.assertEqual(ev['suppressed_by_healthy_book'], [])
     def test_compact_context_regime_is_none_in_replay_mode(self):
         ev=mw.evaluate(self.make_packet(), {'enabled_conditions':['material_price_move'], 'material_price_move_bps_5m':60}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
         self.assertIsNone(ev['compact_context']['regime'])
+    def test_compact_context_includes_inventory(self):
+        pkt=self.make_packet()
+        pkt['derived']['hype_price_usd']=50.0
+        pkt['derived']['wallet']={'usdc_balance':100.0,'hype_balance':1.0}
+        pkt['derived']['positions']=[{'position':'P1','pool':'POOL','tokenX_ui':2.0,'tokenY_ui':50.0,'value_usd':150.0,'claimable_fee_usd':5.0}]
+        pkt['derived']['inventory']=mw.derived_inventory(pkt['derived']['wallet'], pkt['derived']['positions'], 50.0)
+        ev=mw.evaluate(pkt, {'enabled_conditions':[], 'cooldown_seconds':0, 'schema_version':1}, {'max_data_age_seconds':180}, apply_cd=False)
+        inv=ev['compact_context']['inventory']
+        self.assertEqual(set(inv.keys()), {'hype_exposure_usd','usdc_exposure_usd','hype_share_pct','inventory_gap_pct'})
+        self.assertAlmostEqual(inv['hype_exposure_usd'], 150.0)
+        self.assertAlmostEqual(inv['usdc_exposure_usd'], 150.0)
+        self.assertAlmostEqual(inv['hype_share_pct'], round(100 * 150.0 / 305.0, 2))
+        self.assertAlmostEqual(inv['inventory_gap_pct'], round(100 - inv['hype_share_pct'], 2))
+    def test_compact_context_perp_fields(self):
+        pkt=self.make_packet()
+        pkt['derived']['market']['perp']={'funding_rate':0.00005,'basis_bps':12.5,'open_interest':5240000.0}
+        pkt['derived']['short_history']={'open_interest':[5000000.0,5240000.0],'funding_rate':[0.00004,0.00005]}
+        ev=mw.evaluate(pkt, {'enabled_conditions':[], 'cooldown_seconds':0}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
+        perp=ev['compact_context']['perp']
+        self.assertEqual(perp['funding_rate'], 0.00005)
+        self.assertEqual(perp['basis_bps'], 12.5)
+        self.assertAlmostEqual(perp['oi_change_pct'], 4.8)
+    def test_compact_context_perp_oi_change_none_without_history(self):
+        pkt=self.make_packet()
+        pkt['derived']['market']['perp']={'funding_rate':None,'basis_bps':None,'open_interest':None}
+        ev=mw.evaluate(pkt, {'enabled_conditions':[], 'cooldown_seconds':0}, {'max_data_age_seconds':180}, apply_cd=False, external_state=False)
+        perp=ev['compact_context']['perp']
+        self.assertIsNone(perp['funding_rate'])
+        self.assertIsNone(perp['basis_bps'])
+        self.assertIsNone(perp['oi_change_pct'])
     def test_invalidation_breach_before_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             old=mw.ROOT; mw.ROOT=Path(td); (mw.ROOT/'state').mkdir()
@@ -285,31 +384,62 @@ class WakePolicyTests(unittest.TestCase):
         reasons=[r for r in ev['reasons'] if r.get('code')=='fee_velocity_change']
         self.assertEqual(len(reasons), 1)
         self.assertNotIn('sustained', reasons[0])
-    def test_idle_wallet_capital_wakes_with_positions_and_idle_usdc(self):
-        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
-        ev=mw.evaluate(self._review_packet(), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
-        self.assertTrue(ev['wakeAgent'])
-        self.assertEqual(ev['reasons'][0]['code'],'idle_wallet_capital')
-        self.assertEqual(ev['reasons'][0]['wallet_usdc'],150.0)
-        self.assertEqual(ev['reasons'][0]['interval_seconds'],3600)
-    def test_idle_wallet_capital_silent_when_flat(self):
-        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
-        ev=mw.evaluate(self._review_packet(positions=[]), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+    def _inventory_policy(self):
+        return {'enabled_conditions':['inventory_below_band'],'inventory_min_hype_share_pct':70,'inventory_min_equity_usd':200,'inventory_review_interval_seconds':21600,'cooldown_seconds':0,'schema_version':1}
+    def _inventory_packet(self, hype_share_pct=60.0, equity_usd=1000.0):
+        pkt=self.make_packet()
+        pkt['sources']={'market_data':{'ok':True,'data':{}},'jupiter':{'ok':True,'data':{}},'meteora':{'ok':True,'data':[]},'rpc_wallet_public':{'ok':True,'data':{}}}
+        pkt['derived']['price_source_disagreement_bps']=0
+        pkt['derived']['pair_errors']=[]
+        pkt['derived']['hype_price_usd']=10.0
+        hype_usd=equity_usd*hype_share_pct/100.0
+        pkt['derived']['inventory']={'hype_exposure_usd':hype_usd,'usdc_exposure_usd':equity_usd-hype_usd,'hype_share_pct':hype_share_pct,'inventory_gap_pct':100-hype_share_pct}
+        return pkt
+    def _write_inventory_posture(self, **overrides):
+        rec={'reason':'temporary underweight','review_at_ms':1_700_000_000_000+3600000,'target_hype_share_pct':60}
+        rec.update(overrides)
+        (mw.ROOT/'state/inventory_posture.json').write_text(json.dumps(rec))
+    def _inventory_eval(self, pkt, now=1_700_000_000_000):
+        with mock.patch.object(mw, 'now_ms', return_value=now):
+            return mw.evaluate(pkt, self._inventory_policy(), {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
+    def test_inventory_below_band_missing_record_wakes(self):
+        ev=self._inventory_eval(self._inventory_packet())
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['record_status'], 'missing')
+        self.assertEqual(reasons[0]['severity'], 'medium')
+        self.assertEqual(reasons[0]['interval_seconds'], 21600)
+    def test_inventory_below_band_valid_record_silences(self):
+        self._write_inventory_posture()
+        ev=self._inventory_eval(self._inventory_packet())
+        self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+    def test_inventory_below_band_expired_record_wakes(self):
+        self._write_inventory_posture(review_at_ms=1_700_000_000_000-1)
+        ev=self._inventory_eval(self._inventory_packet())
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['record_status'], 'expired')
+    def test_inventory_below_band_falsified_record_wakes(self):
+        (mw.ROOT/'research').mkdir()
+        (mw.ROOT/'research/market_trends.json').write_text(json.dumps({'horizons':{'6h':{'price_return_pct':1.5}}}))
+        self._write_inventory_posture(invalidation={'metric':'hype_price_usd','op':'>','value':9.0})
+        ev=self._inventory_eval(self._inventory_packet())
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['record_status'], 'falsified')
+    def test_inventory_above_band_silent_regardless_of_record(self):
+        self._write_inventory_posture(review_at_ms=1_700_000_000_000-1)
+        ev=self._inventory_eval(self._inventory_packet(hype_share_pct=70.0))
+        self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+    def test_inventory_below_min_equity_silent(self):
+        ev=self._inventory_eval(self._inventory_packet(hype_share_pct=60.0, equity_usd=199.99))
+        self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+    def test_idle_wallet_capital_removed(self):
+        self.assertNotIn('idle_wallet_capital', mw.IMPLEMENTED_CONDITIONS)
+        with self.assertRaisesRegex(ValueError, 'unknown enabled conditions'):
+            mw.validate_policy({'enabled_conditions':['idle_wallet_capital'],'cooldown_seconds':0,'schema_version':1})
+        ev=mw.evaluate(self._review_packet(), {'enabled_conditions':['idle_wallet_capital'],'cooldown_seconds':0,'schema_version':1}, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
         self.assertFalse(any(r.get('code')=='idle_wallet_capital' for r in ev['reasons']))
-    def test_idle_wallet_capital_silent_below_threshold(self):
-        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
-        ev=mw.evaluate(self._review_packet(wallet_usdc=99.99), pol, {'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}, apply_cd=False)
-        self.assertFalse(any(r.get('code')=='idle_wallet_capital' for r in ev['reasons']))
-    def test_idle_wallet_capital_respects_interval_cooldown(self):
-        pol={'enabled_conditions':['idle_wallet_capital'],'idle_wallet_min_usd':100,'idle_wallet_review_interval_seconds':3600,'cooldown_seconds':0,'schema_version':1}
-        limits={'max_source_price_disagreement_bps':75,'max_data_age_seconds':180}
-        pkt=self._review_packet()
-        ev1=mw.evaluate(pkt, pol, limits)
-        mw.persist_cooldown_state(ev1.pop('_cooldown_state'))
-        ev2=mw.evaluate(pkt, pol, limits)
-        self.assertTrue(ev1['wakeAgent'])
-        self.assertFalse(ev2['wakeAgent'])
-        self.assertEqual(ev2['suppressed_by_cooldown'][0]['code'],'idle_wallet_capital')
     def _claim_fees_packet(self, positions=None):
         pkt=self.make_packet()
         pkt['sources']={'market_data':{'ok':True,'data':{}},'jupiter':{'ok':True,'data':{}},'meteora':{'ok':True,'data':[]},'rpc_wallet_public':{'ok':True,'data':{}}}

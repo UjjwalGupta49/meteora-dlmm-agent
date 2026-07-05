@@ -9,6 +9,10 @@ ATTRIBUTED_ACTIONS=('enter','rebalance')
 POSITION_ACTIONS=('close','claim_fees')
 SIDES=('one_sided_usdc','one_sided_hype','two_sided')
 PREDICTION_OPS=('>=','<=','>','<')
+INVENTORY_POSTURE_OPS=('>','>=','<','<=')
+INVENTORY_POSTURE_METRICS=('hype_price_usd','ret_6h_pct','ret_24h_pct')
+INVENTORY_POSTURE_FIELDS=('reason','review_at_ms','target_hype_share_pct','invalidation')
+MAX_INVENTORY_REVIEW_MS=7*24*60*60*1000
 def _nonempty_str(record, key):
     if not isinstance(record.get(key), str) or not record.get(key): raise ValueError(f'missing_{key}')
 def _number(value):
@@ -28,6 +32,23 @@ def validate_decision(record):
             if not isinstance(pc.get('metric'), str) or pc.get('op') not in PREDICTION_OPS or not _number(pc.get('value')) or not _number(pc.get('horizon_hours')) or pc.get('horizon_hours') <= 0: raise ValueError('invalid_prediction_check')
     if record.get('action') in POSITION_ACTIONS:
         for k in ('pool','position'): _nonempty_str(record, k)
+def validate_inventory_posture(record, now_ms_=None):
+    if not isinstance(record, dict): raise ValueError('record_must_be_object')
+    unknown=set(record)-set(INVENTORY_POSTURE_FIELDS)
+    if unknown: raise ValueError('unknown_fields: '+','.join(sorted(unknown)))
+    _nonempty_str(record, 'reason')
+    now=int(now_ms_ if now_ms_ is not None else time.time()*1000)
+    if isinstance(record.get('review_at_ms'), bool) or not isinstance(record.get('review_at_ms'), int): raise ValueError('invalid_review_at_ms')
+    if record.get('review_at_ms') <= now: raise ValueError('review_at_ms_not_future')
+    if record.get('review_at_ms') > now + MAX_INVENTORY_REVIEW_MS: raise ValueError('review_at_ms_too_far')
+    if not _number(record.get('target_hype_share_pct')) or not 0 <= float(record.get('target_hype_share_pct')) <= 100: raise ValueError('invalid_target_hype_share_pct')
+    if 'invalidation' in record:
+        inv=record.get('invalidation')
+        if not isinstance(inv, dict) or set(inv) != {'metric','op','value'}: raise ValueError('invalid_invalidation')
+        if inv.get('metric') not in INVENTORY_POSTURE_METRICS or inv.get('op') not in INVENTORY_POSTURE_OPS or not _number(inv.get('value')): raise ValueError('invalid_invalidation')
+def _write_json(path, record):
+    p=ROOT/path; p.parent.mkdir(parents=True, exist_ok=True)
+    tmp=p.with_suffix(p.suffix+'.tmp'); tmp.write_text(json.dumps(record,indent=2,sort_keys=True)+'\n'); tmp.replace(p)
 def _invalidation_registry():
     try:
         data=json.loads((ROOT/'state'/'invalidation_registry.json').read_text())
@@ -44,11 +65,20 @@ def append(kind, record):
         if not isinstance(record, dict): raise ValueError('record_must_be_object')
         record.setdefault('schema_version', 2); validate_decision(record)
         if record.get('action') in ATTRIBUTED_ACTIONS: _reject_duplicate_prediction(record)
+    if kind == 'inventory_posture':
+        validate_inventory_posture(record)
+        record=dict(record); record['written_at_ms']=int(time.time()*1000); record['author']='meteoratrader'
+        _write_json(Path('state/inventory_posture.json'), record)
+        return
     p=ROOT/'logs'/(kind+'.jsonl'); p.parent.mkdir(exist_ok=True); record.setdefault('ts_ms', int(time.time()*1000))
     with p.open('a') as f: f.write(json.dumps(record,sort_keys=True,separators=(',',':'))+'\n')
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('kind', choices=['decisions','executions','policy_changes','reflections']); ap.add_argument('--json', required=True); a=ap.parse_args(); record=json.loads(a.json)
+    ap=argparse.ArgumentParser(); ap.add_argument('kind', choices=['decisions','executions','policy_changes','reflections','inventory_posture']); ap.add_argument('--json', required=True); a=ap.parse_args()
+    try: record=json.loads(a.json)
+    except Exception as e: print(json.dumps({'ok':False,'error':'json_parse: '+str(e)}), file=sys.stderr); return 1
     try: append(a.kind, record)
-    except ValueError as e: print(json.dumps({'ok':False,'error':'decision_schema: '+str(e)}), file=sys.stderr); return 1
+    except ValueError as e:
+        prefix='inventory_posture_schema' if a.kind == 'inventory_posture' else 'decision_schema'
+        print(json.dumps({'ok':False,'error':prefix+': '+str(e)}), file=sys.stderr); return 1
     print(json.dumps({'ok':True,'kind':a.kind})); return 0
 if __name__=='__main__': raise SystemExit(main())

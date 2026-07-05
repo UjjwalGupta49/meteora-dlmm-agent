@@ -22,7 +22,7 @@
     "strategy_recommendation",
     "active_portfolio_review",
     "claim_fees_due",
-    "idle_wallet_capital"
+    "inventory_below_band"
   ],
   "entry_opportunity_horizon_hours": 6,
   "entry_opportunity_margin_bear": 2.5,
@@ -33,8 +33,10 @@
   "fee_velocity_sustained_ticks": 2,
   "flat_entry_review_interval_seconds": 3600,
   "flat_entry_review_wakes": true,
-  "idle_wallet_min_usd": 100,
-  "idle_wallet_review_interval_seconds": 3600,
+  "healthy_book_coalesce_seconds": 5400,
+  "inventory_min_equity_usd": 200,
+  "inventory_min_hype_share_pct": 70,
+  "inventory_review_interval_seconds": 21600,
   "material_price_move_bps_15m": 120,
   "material_price_move_bps_5m": 60,
   "pending_tx_wakes": true,

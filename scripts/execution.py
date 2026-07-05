@@ -160,6 +160,10 @@ def validate_limits(policy):
         value = policy["duplicate_width_tolerance_pct"]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
             raise RuntimeError("malformed_trading_limits:invalid_duplicate_width_tolerance_pct")
+    if "min_position_lifetime_hours" in policy:
+        value = policy["min_position_lifetime_hours"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise RuntimeError("malformed_trading_limits:invalid_min_position_lifetime_hours")
     return policy
 
 
@@ -316,8 +320,26 @@ def transaction_fee_lamports(signature):
         return None
 
 
+def wallet_sol_balance_lamports():
+    try:
+        public_key = os.getenv("SOLANA_PUBLIC_KEY")
+        if not public_key:
+            return None
+        values = rpc_call("getBalance", [public_key])
+        balance = ((values.get("result") or {}).get("value"))
+        if isinstance(balance, bool) or balance is None:
+            return None
+        return int(balance)
+    except Exception:
+        return None
+
+
 def archive_record(record, event="pending_terminal"):
-    append_jsonl(Path("logs/executions.jsonl"), {"event": event, "record": record})
+    row = {"event": event, "action": record.get("action"), "record": record}
+    for key in ("total_fee_lamports", "sol_delta_lamports"):
+        if key in record:
+            row[key] = record[key]
+    append_jsonl(Path("logs/executions.jsonl"), row)
 
 
 def confirmed_signature_count(record):
@@ -359,6 +381,38 @@ def fill_confirmed_signature_fees(record):
                 fees[signature] = None
         if fees[signature] is not None:
             item["fee_lamports"] = fees[signature]
+
+
+def fill_sol_delta_lamports(record):
+    if isinstance(record.get("sol_delta_lamports"), int):
+        return
+    before = record.get("sol_balance_before_lamports")
+    if isinstance(before, bool) or not isinstance(before, int):
+        return
+    after = wallet_sol_balance_lamports()
+    if after is None:
+        return
+    record["sol_balance_after_lamports"] = after
+    record["sol_delta_lamports"] = after - before
+
+
+def capture_sol_balance_before(intent_id):
+    if not intent_id:
+        return
+    try:
+        for record in pending():
+            before = record.get("sol_balance_before_lamports")
+            if record.get("idempotency_key") == intent_id and not isinstance(before, bool) and isinstance(before, int):
+                return
+    except Exception:
+        return
+    balance = wallet_sol_balance_lamports()
+    if balance is None:
+        return
+    try:
+        update_intent(intent_id, sol_balance_before_lamports=balance)
+    except Exception:
+        pass
 
 
 def reconcile_pending():
@@ -439,6 +493,8 @@ def reconcile_pending():
                 record["status"] = "partial" if confirmed else "unknown"
                 record["next_index"] = len(signatures)
         refresh_total_fee_lamports(record)
+        if record.get("status") in ("confirmed", "completed"):
+            fill_sol_delta_lamports(record)
 
         sync_invalidation_registry_from_record(record)
         if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
@@ -594,6 +650,65 @@ def check_duplicate_shape(policy, open_positions, pool, side, width_bins):
             continue
         if abs(width_bins - existing_width) / existing_width <= tol / 100:
             raise RuntimeError("duplicate_position_shape")
+
+
+def check_min_position_lifetime(policy, position, override_reason=None):
+    override_reason = override_reason.strip() if override_reason is not None else None
+    if override_reason == "":
+        raise RuntimeError("invalid_override_min_lifetime")
+    min_hours = policy.get("min_position_lifetime_hours")
+    if min_hours is None:
+        return override_reason
+    min_hours = float(min_hours)
+    if min_hours <= 0 or override_reason:
+        return override_reason
+    try:
+        current = packet()
+        latest_positions = (current.get("derived") or {}).get("positions") or []
+        latest = next((row for row in latest_positions if row.get("position") == position), None)
+    except Exception:
+        # anti-churn gate, not a safety gate: unreadable packet state must not block management
+        return None
+    if latest and (latest.get("out_of_range") or latest.get("economically_out_of_range")):
+        return None
+    registry = load_invalidation_registry()
+    entry = registry.get(position) if isinstance(registry.get(position), dict) else {}
+    if entry.get("breached_ms") is not None:
+        return None
+    opened_ms = entry.get("opened_ms")
+    if isinstance(opened_ms, bool) or not isinstance(opened_ms, (int, float)):
+        opened_ms = None
+    if opened_ms is None:
+        path = ROOT / "history/position_ledger.jsonl"
+        if path.is_file():
+            try:
+                with path.open() as handle:
+                    for line in handle:
+                        if not line.strip():
+                            continue
+                        try:
+                            row = json.loads(line)
+                        except Exception:
+                            continue
+                        if row.get("position") != position:
+                            continue
+                        first_seen = row.get("first_seen_ms")
+                        if not isinstance(first_seen, bool) and isinstance(first_seen, (int, float)):
+                            opened_ms = first_seen
+                        break
+            except Exception:
+                opened_ms = None
+    if opened_ms is None:
+        return None
+    age_hours = (int(time.time() * 1000) - float(opened_ms)) / 3600000.0
+    if age_hours < min_hours:
+        raise SystemExit(fail(
+            "position_below_min_lifetime",
+            age_hours=round(age_hours, 3),
+            min_hours=min_hours,
+            position=position,
+        ))
+    return None
 
 
 def exposure_for_swap(side, raw_amount):
@@ -773,7 +888,10 @@ def fees_for_confirmed_result(intent_id, signatures):
                             item["fee_lamports"] = fee
                             changed = True
                     fees[signature] = item.get("fee_lamports")
+                previous_total = record.get("total_fee_lamports")
                 refresh_total_fee_lamports(record)
+                if record.get("total_fee_lamports") != previous_total:
+                    changed = True
                 rows[index] = record
                 if changed:
                     save_pending(rows)
@@ -791,6 +909,26 @@ def fees_for_confirmed_result(intent_id, signatures):
         total += fee
         found = True
     return total if found else None
+
+
+def confirmed_intent_record(intent_id):
+    if not intent_id:
+        return None
+    try:
+        rows = pending()
+        for index, record in enumerate(rows):
+            if record.get("idempotency_key") != intent_id:
+                continue
+            if record.get("status") in ("confirmed", "completed"):
+                before = dict(record)
+                fill_sol_delta_lamports(record)
+                rows[index] = record
+                if record != before:
+                    save_pending(rows)
+            return record
+    except Exception:
+        return None
+    return None
 
 
 def run_helper(mode, payload):
@@ -816,18 +954,28 @@ def record_result(action, result, payload):
     safe_result = {key: value for key, value in result.items() if key not in ("signedTransaction", "transaction")}
     confirmed_signatures = confirmed_result_signatures(result)
     fee_lamports = fees_for_confirmed_result(payload.get("intentId"), confirmed_signatures)
-    append_jsonl(
-        Path("logs/executions.jsonl"),
-        {
-            "event": "execution_result",
-            "action": action,
-            "result": safe_result,
-            "submitted": bool(result.get("submitted")),
-            "confirmed": bool(result.get("confirmed")),
-            "intent_id": payload.get("intentId"),
-            "fee_lamports": fee_lamports,
-        },
-    )
+    record = confirmed_intent_record(payload.get("intentId"))
+    event = {
+        "event": "execution_result",
+        "action": action,
+        "result": safe_result,
+        "submitted": bool(result.get("submitted")),
+        "confirmed": bool(result.get("confirmed")),
+        "intent_id": payload.get("intentId"),
+        "fee_lamports": fee_lamports,
+    }
+    if fee_lamports is not None:
+        event["total_fee_lamports"] = fee_lamports
+    if record and isinstance(record.get("sol_delta_lamports"), int):
+        event["sol_delta_lamports"] = record["sol_delta_lamports"]
+    if action == "swap":
+        quoted = result.get("quoted_out_amount", result.get("quotedOutAmount"))
+        actual = result.get("actual_out_amount", result.get("actualOutAmount"))
+        if quoted is not None and not isinstance(quoted, (bool, dict, list)):
+            event["quoted_out_amount"] = quoted
+        if actual is not None and not isinstance(actual, (bool, dict, list)):
+            event["actual_out_amount"] = actual
+    append_jsonl(Path("logs/executions.jsonl"), event)
 
 
 def archive_terminal_intent(intent_id):
@@ -948,6 +1096,8 @@ def prepare_rebalance_resume(intent_id, submit):
 
 
 def execute_with_intent(mode, action, payload, intent_id):
+    if payload.get("submit"):
+        capture_sol_balance_before(intent_id)
     try:
         result = run_helper(mode, payload)
     except Exception as exc:
@@ -991,11 +1141,13 @@ def main():
     close.add_argument("--pool", required=True)
     close.add_argument("--position", required=True)
     close.add_argument("--bps", default="10000")
+    close.add_argument("--override-min-lifetime")
     close.add_argument("--submit", action="store_true")
     rebalance = commands.add_parser("rebalance")
     add_enter_arguments(rebalance)
     rebalance.add_argument("--position", required=True)
     rebalance.add_argument("--remove-bps", default="10000")
+    rebalance.add_argument("--override-min-lifetime")
     rebalance.add_argument("--submit", action="store_true")
     resume = commands.add_parser("rebalance_resume")
     resume.add_argument("--intent-id", required=True)
@@ -1077,7 +1229,10 @@ def main():
         elif args.action == "close":
             valid_bps(args.bps, full_close=True)
             check_common("close", pool=args.pool, position=args.position)
+            min_lifetime_override = check_min_position_lifetime(policy, args.position, args.override_min_lifetime)
             payload = {"action": "close", "pool": args.pool, "position": args.position, "bps": "10000", "submit": bool(args.submit), "pendingPath": str(ROOT / "state/pending_transactions.json")}
+            if min_lifetime_override:
+                payload["overrideMinLifetimeReason"] = min_lifetime_override
             warning = position_sync_warning_for_decrease()
             if warning:
                 payload["positionSyncWarning"] = warning
@@ -1100,6 +1255,7 @@ def main():
             total_y = nonneg_int(args.total_y_amount, "total_y_amount")
             exposure = exposure_for_enter(args.pool, total_x, total_y)
             check_common("rebalance", pool=args.pool, position=args.position)
+            min_lifetime_override = check_min_position_lifetime(policy, args.position, args.override_min_lifetime)
             if exposure > float(policy.get("max_usd_per_position", 250)):
                 raise RuntimeError("max_usd_per_position_exceeded")
             add = {
@@ -1115,6 +1271,8 @@ def main():
                 "rebalance_add": add, "optional_swap": "not_automatic", "submit": bool(args.submit),
                 "pendingPath": str(ROOT / "state/pending_transactions.json"),
             }
+            if min_lifetime_override:
+                payload["overrideMinLifetimeReason"] = min_lifetime_override
             intent_id = make_intent("rebalance", payload, args.submit, status="rebalance_remove_intent", step="remove")
 
         elif args.action == "rebalance_resume":

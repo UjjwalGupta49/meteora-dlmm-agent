@@ -34,6 +34,7 @@ DELAY_SECONDS = 20
 DECISION_DOWN_ALERT_AFTER_MS = 3 * 3600 * 1000
 STUCK_PENDING_ALERT_AFTER_MS = 6 * 3600 * 1000
 SCHEMA_LEAK_STATE = ROOT / 'state' / 'schema_leak_check.json'
+POSTURE_FALLBACK_AFTER_MS = 1 * 3600 * 1000
 
 
 def append_trigger_log(row: dict) -> None:
@@ -134,6 +135,45 @@ def enforce_invalidations() -> None:
         append_trigger_log({'event': 'invalidation_enforcer_failed', 'error': type(exc).__name__})
 
 
+def refresh_market_posture_if_stale() -> None:
+    try:
+        posture_path = ROOT / 'research' / 'market_posture.json'
+        reason = None
+        now = int(time.time() * 1000)
+        if not posture_path.exists():
+            reason = 'missing'
+        else:
+            raw = json.loads(posture_path.read_text())
+            valid_until = raw.get('valid_until_ms') if isinstance(raw, dict) else None
+            if isinstance(valid_until, (int, float)) and valid_until < now - POSTURE_FALLBACK_AFTER_MS:
+                reason = 'expired'
+        if reason is None:
+            return
+        proc = subprocess.run(
+            ['python3', 'scripts/posture.py', 'compute'],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if proc.returncode != 0:
+            append_trigger_log({'event': 'posture_compute_failed',
+                                'reason': reason,
+                                'returncode': proc.returncode,
+                                'stderr_tail': (proc.stderr or '')[-300:]})
+            return
+        try:
+            result = json.loads(proc.stdout)
+        except Exception:
+            result = {}
+        if isinstance(result, dict) and result.get('ok') is False:
+            append_trigger_log({'event': 'posture_compute_refused',
+                                'reason': reason,
+                                'stdout_tail': (proc.stdout or '')[-300:]})
+    except Exception:
+        pass
+
+
 def decision_acted_on_position(position: str, since_ms: int) -> bool:
     try:
         lines = (ROOT / 'logs' / 'decisions.jsonl').read_text().splitlines()
@@ -177,9 +217,14 @@ def health_alerts() -> None:
             pass
         if last_decision_ms and now - last_decision_ms > DECISION_DOWN_ALERT_AFTER_MS:
             hours = (now - last_decision_ms) / 3600000
-            notify('decision_layer_down',
-                   f'No successful trade decision for {hours:.1f}h while {len(positions)} positions are open.',
-                   'decision_layer_down', 12 * 3600)
+            notify(
+                'decision_layer_down',
+                f'[HERMES] ⚠️ Decision layer down\n'
+                f'IMPACT: No successful trade decision for {hours:.1f}h while {len(positions)} positions are open.\n'
+                'ACTION: Check trade-decision cron job and Codex/API access.',
+                'decision_layer_down',
+                12 * 3600,
+            )
     try:
         pending = json.loads((ROOT / 'state' / 'pending_transactions.json').read_text())
     except Exception:
@@ -188,12 +233,31 @@ def health_alerts() -> None:
         if p.get('manual_review_required'):
             age_ms = now - int(p.get('created_at_ms') or now)
             if age_ms > STUCK_PENDING_ALERT_AFTER_MS:
-                notify('stuck_pending_transaction',
-                       f"Pending {p.get('action')} on position {str(p.get('position'))[:8]}… needs manual review "
-                       f"({age_ms / 3600000:.1f}h old). Only that position is blocked; reconcile auto-expires "
-                       'dropped transactions.',
-                       'stuck_pending', 24 * 3600)
+                notify(
+                    'stuck_pending_transaction',
+                    f'[HERMES] ⚠️ Stuck pending transaction\n'
+                    f"IMPACT: Pending {p.get('action')} on position {str(p.get('position'))[:8]}… needs manual review "
+                    f"({age_ms / 3600000:.1f}h old); only that position is blocked.\n"
+                    'ACTION: Reconcile or clear the pending transaction manually.',
+                    'stuck_pending',
+                    24 * 3600,
+                )
             break
+    try:
+        posture = json.loads((ROOT / 'research' / 'market_posture.json').read_text())
+        valid_until_ms = posture.get('valid_until_ms')
+        if isinstance(valid_until_ms, int) and now - valid_until_ms > 3600 * 1000:
+            hours_stale = (now - valid_until_ms) / 3600000
+            notify(
+                'posture_stale',
+                f'[HERMES] ⚠️ Market posture stale\n'
+                f'IMPACT: market_posture.json expired {hours_stale:.1f}h ago; sizing ceiling degrades to the conservative default while stale.\n'
+                'ACTION: Check meteoraresearch cron job and market posture refresh.',
+                'posture_stale',
+                21600,
+            )
+    except Exception:
+        pass
     # Reflection accountability: the teacher missing its 4h slots silently was
     # how the learning loop stalled for 10 days. Alert if it goes quiet.
     try:
@@ -371,6 +435,7 @@ def main() -> int:
 
     refresh_learning_artifacts()
     health_alerts()
+    refresh_market_posture_if_stale()
     enforce_invalidations()
 
     try:
@@ -391,10 +456,14 @@ def main() -> int:
 
     if codex_quota_exhausted():
         append_trigger_log({'event': 'trigger_suppressed_quota_exhausted', 'wakeAgent': True, 'reasons': reasons})
-        notify('quota_exhausted',
-               f'All Codex accounts over limit; suppressing LLM wake (reasons: {", ".join(reasons)}). '
-               'Wake conditions persist and will fire once quota resets.',
-               'quota_exhausted', 6 * 3600)
+        notify(
+            'quota_exhausted',
+            f'[HERMES] 🛑 Codex quota exhausted\n'
+            f'IMPACT: All Codex accounts over limit; suppressing LLM wake (reasons: {", ".join(reasons)}).\n'
+            'ACTION: Wake conditions persist and will fire automatically once quota resets.',
+            'quota_exhausted',
+            6 * 3600,
+        )
         return 0
 
     schedule_trade_decision(reasons)

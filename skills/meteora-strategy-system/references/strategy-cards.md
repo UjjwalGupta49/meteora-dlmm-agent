@@ -30,7 +30,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 **Default behavior**
 - If flat, no pending transaction, fresh coherent data, source disagreement within limit, SOL reserve >= 0.25, and no emergency stop: evaluate a probe entry against the capital-posture doctrine in `/root/meteora-agent/.hermes.md` — enter when expected position fees clear expected IL + costs; otherwise a journaled cash posture is a valid outcome.
 - Do not require perfect RSI/MACD, positive momentum, or lab `consider_enter` alignment. Those signals may shape the range and amount. Size expresses conviction within the configured cap; weak or mixed evidence sizes down.
-- Per-position cap $250. Multiple concurrent positions allowed. USDC-only, HYPE-only, or mixed adds are all allowed when gates pass; choose intentionally and record why.
+- Per-position cap is `config/trading_limits.json` `max_usd_per_position`. Multiple concurrent positions allowed. USDC-only, HYPE-only, or mixed adds are all allowed when gates pass; choose intentionally and record why.
 - Prefer considering mixed/two-sided inventory before defaulting to a one-sided add, because a single-sided SpotBalanced entry is an edge/directional bet: with only USDC or only HYPE, owned liquidity sits on one side of the formal range and the active bin is effectively at/near the owned-liquidity edge. Jupiter swaps are available for HYPE/USDC inventory shaping using the same Meteora mints; do not force swaps, and do not add a separate Jupiter simulation step. If choosing one-sided, record the expected price direction, why edge exposure is intended, and why unused-liquidity/inactive-at-active-bin risk is acceptable for this packet.
 - Range width expresses the thesis, chosen fresh every entry: expecting stable/ranging price -> concentrate into a narrow range; expecting movement -> widen. There is no default or known-safe width - use volatility evidence, record the radius and reason, and note that widths the ledger has never tried have extra learning value.
 
@@ -89,7 +89,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Range would likely become inactive quickly.
 
 **Sizing/range**
-- Default advisory max: use up to the configured per-position cap ($250 currently) when hard gates are clean; controlled weakness should widen downside tolerance or reduce aggressiveness, not impose a lower strategy cap.
+- Default advisory max: use up to `config/trading_limits.json` `max_usd_per_position` when hard gates are clean; controlled weakness should widen downside tolerance or reduce aggressiveness, not impose a lower strategy cap.
 - Use smaller size and wider downside-tolerant range than momentum entries only when live context warrants extra caution.
 
 **Current learned note**
@@ -127,8 +127,11 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Entry**
 - Only when `research/market_trends.json` `trend_regime_now.regime` is `up`, hard gates are clean, and the decision records why one-sided HYPE above price beats simply holding or a Jupiter-assisted two-sided Spot entry.
+- Breakout veto: if `trend_regime_now.regime` is `up` with high `structure_regime_now.trend_efficiency_*`, hold HYPE instead of laddering into strong momentum.
 - Use one-sided X (HYPE) only; bins must be strictly above the active bin. Record `side=one_sided_hype`, strategy_id, chosen radius/explicit min/max bins, and invalidation trigger.
+- Size at most ~40% of wallet HYPE inventory into ask ladders; first cohort remains reduced-size inside the exploration budget because the card has 0 graded trials.
 - Width expresses expected rally magnitude: use `research/market_trends.json` `volatility_regime_now` evidence and recent horizon returns; there is no default width.
+- After a fill, re-arm higher only with a fresh journaled thesis; do not auto-roll the ladder.
 - Keep StrategyType `SpotBalanced`; the executor supports Spot/BidAsk/Curve strategy types, while one-sided behavior comes from token amounts and bin placement.
 
 **Exit / management**

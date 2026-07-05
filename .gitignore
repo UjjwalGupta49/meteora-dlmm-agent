@@ -36,3 +36,4 @@ coverage/
 .DS_Store
 .vscode/
 .idea/
+research/pair_scan.json

@@ -1,5 +1,6 @@
-import json, tempfile, unittest
+import io, json, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 import scripts.journal as journal
 
 class JournalSchemaTests(unittest.TestCase):
@@ -42,5 +43,23 @@ class JournalSchemaTests(unittest.TestCase):
     def test_executions_kind_is_not_validated(self):
         journal.append('executions', {'action':'enter'})
         self.assertEqual(self.rows('executions')[0]['action'], 'enter')
+    def test_inventory_posture_cli_valid_writes_state_file(self):
+        payload={'reason':'underweight until momentum fades','review_at_ms':1_000_000+3600000,'target_hype_share_pct':60,'invalidation':{'metric':'hype_price_usd','op':'>','value':10}}
+        with mock.patch.object(journal.time, 'time', return_value=1000.0), mock.patch('sys.argv', ['journal.py','inventory_posture','--json',json.dumps(payload)]), mock.patch('sys.stdout', io.StringIO()):
+            self.assertEqual(journal.main(), 0)
+        row=json.loads((journal.ROOT/'state/inventory_posture.json').read_text())
+        self.assertEqual(row['author'], 'meteoratrader')
+        self.assertEqual(row['written_at_ms'], 1_000_000)
+        self.assertEqual(row['reason'], payload['reason'])
+    def test_inventory_posture_missing_reason_rejected_without_write(self):
+        with mock.patch.object(journal.time, 'time', return_value=1000.0):
+            with self.assertRaisesRegex(ValueError, 'reason'):
+                journal.append('inventory_posture', {'review_at_ms':1_000_000+3600000,'target_hype_share_pct':60})
+        self.assertFalse((journal.ROOT/'state/inventory_posture.json').exists())
+    def test_inventory_posture_past_review_rejected_without_write(self):
+        with mock.patch.object(journal.time, 'time', return_value=1000.0):
+            with self.assertRaisesRegex(ValueError, 'review_at_ms_not_future'):
+                journal.append('inventory_posture', {'reason':'stale','review_at_ms':999_999,'target_hype_share_pct':60})
+        self.assertFalse((journal.ROOT/'state/inventory_posture.json').exists())
 
 if __name__=='__main__': unittest.main()
