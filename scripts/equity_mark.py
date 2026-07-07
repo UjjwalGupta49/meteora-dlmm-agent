@@ -52,7 +52,12 @@ def compute_mark(packet: dict) -> dict | None:
     pos_value = sum(float(p.get('value_usd') or 0) for p in positions)
     claimable = sum(float(p.get('claimable_fee_usd') or 0) for p in positions)
     wallet_hype_usd = hype * hype_price
-    pos_hype_usd = sum(float(p.get('tokenX_ui') or 0) * hype_price for p in positions)
+    pos_hype_usd = sum(
+        float(p.get('tokenX_ui') or 0) * hype_price
+        for p in positions
+        if p.get('tokenXMint') == '98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g'
+        or (p.get('tokenXMint') is None and not p.get('non_core'))
+    )
     hype_exposure_usd = wallet_hype_usd + pos_hype_usd
     total_usd = usdc + wallet_hype_usd + pos_value + claimable
     hype_share_pct = round(100 * hype_exposure_usd / total_usd, 2) if total_usd > 0 else 0

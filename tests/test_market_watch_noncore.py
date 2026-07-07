@@ -11,9 +11,9 @@ from scripts import market_watch as mw
 
 NOW = 1_700_000_000_000
 HYPE_POOL = "HYPEPOOL"
-NONCORE_A = "NONCOREA"
-NONCORE_B = "NONCOREB"
-BAD_POOL = "BADPOOL"
+NONCORE_A = "77777777777777777777777777777777"
+NONCORE_B = "88888888888888888888888888888888"
+BAD_POOL = "99999999999999999999999999999999"
 NONCORE_MINT = "NonCoreMint111111111111111111111111111111111"
 
 
@@ -52,16 +52,16 @@ def noncore_pool(address=NONCORE_A, positions=None, price="2"):
     }
 
 
-def noncore_position():
+def noncore_position(lower=95, upper=105, active_liquidity=True):
     return {
         "publicKey": "POS1",
-        "lowerBinId": 95,
-        "upperBinId": 105,
+        "lowerBinId": lower,
+        "upperBinId": upper,
         "totalXAmount": "3000000",
         "totalYAmount": "5000000",
         "feeX": "1000000",
         "feeY": "2000000",
-        "activeBinHasPositionLiquidity": True,
+        "activeBinHasPositionLiquidity": active_liquidity,
     }
 
 
@@ -137,10 +137,9 @@ class MarketWatchNonCoreTests(unittest.TestCase):
             json.dumps(
                 {
                     "generated_at_ms": NOW,
-                    "pools": [
-                        {"pool": NONCORE_A, "qualified": True},
-                        {"pool": NONCORE_B, "status": "qualified"},
-                        {"pool": "IGNORED", "qualified": False},
+                    "qualified": [
+                        {"pool": NONCORE_A},
+                        {"pool": NONCORE_B},
                     ],
                 }
             )
@@ -156,10 +155,20 @@ class MarketWatchNonCoreTests(unittest.TestCase):
             self.assertIn("fee_velocity_usd_per_hour", row)
             self.assertIn("active_bin_depth_usd", row)
             self.assertEqual(row["activeBin"]["price"], "2")
+            self.assertTrue(row["non_core"])
+
+    def test_watchlist_rejects_non_base58_pool_strings(self):
+        (mw.ROOT / "research/midcap_watchlist.json").write_text(
+            json.dumps({"generated_at_ms": NOW, "qualified": [{"pool": f"{NONCORE_A},{NONCORE_B}"}]})
+        )
+        pools, note = mw._midcap_watchlist_pools(NOW)
+        self.assertEqual(pools, [])
+        self.assertEqual(note["status"], "fresh")
+        self.assertEqual(note["qualified_pools_used"], 0)
 
     def test_stale_watchlist_is_ignored_and_noted(self):
         (mw.ROOT / "research/midcap_watchlist.json").write_text(
-            json.dumps({"generated_at_ms": NOW - 7 * 60 * 60 * 1000, "qualified": [NONCORE_A]})
+            json.dumps({"generated_at_ms": NOW - 7 * 60 * 60 * 1000, "qualified": [{"pool": NONCORE_A}]})
         )
         packet, _wake = self.run_collect()
         self.assertNotIn(NONCORE_A, {p["pool"] for p in packet["derived"]["pools"]})
@@ -175,36 +184,87 @@ class MarketWatchNonCoreTests(unittest.TestCase):
         mark = equity_mark.compute_mark(packet)
         self.assertAlmostEqual(mark["positions_value_usd"], 11.0)
         self.assertAlmostEqual(mark["total_usd"], 125.0)
+        self.assertAlmostEqual(packet["derived"]["inventory"]["hype_exposure_usd"], 100.0)
+        self.assertAlmostEqual(mark["hype_exposure_usd"], 100.0)
 
-    def test_noncore_snapshot_failure_records_pair_error_without_dropping_hype_pool(self):
-        def fake_collect_meteora(extra_pools=None):
-            self.assertEqual(extra_pools, [BAD_POOL])
-            return [hype_pool(), {"pool": BAD_POOL, "error": "rpc_failed", "ts_ms": NOW}]
+    def test_noncore_pools_do_not_expand_core_fee_analytics(self):
+        packet = {
+            "ts_ms": NOW,
+            "derived": {
+                "base_price_usd": 100.0,
+                "market": {},
+                "pools": [
+                    {"pool": HYPE_POOL, "pair_ok": True, "tvl_usd": 100.0, "fee_velocity_usd_per_hour": 1.0, "fee_per_dollar_per_hour": 0.01},
+                    {"pool": NONCORE_A, "pair_ok": True, "non_core": True, "tvl_usd": 1000.0, "fee_velocity_usd_per_hour": 100.0, "fee_per_dollar_per_hour": 0.1},
+                ],
+                "positions": [],
+            },
+        }
+        mw.add_histories(packet, None)
+        self.assertEqual(packet["derived"]["short_history"]["tvl_usd"], [100.0])
+        fg = packet["derived"]["fee_generation"]
+        self.assertEqual(fg["pool_fee_velocity_usd_per_hour"], 1.0)
+        self.assertEqual(fg["top_fee_pool"]["pool"], HYPE_POOL)
+        self.assertEqual(fg["best_per_dollar_pool"]["pool"], HYPE_POOL)
+
+    def test_missing_noncore_active_bin_price_records_pair_error(self):
+        packet = {"schema_version": 1, "ts_ms": NOW, "sources": self.sources([noncore_pool(price=None)])}
+        packet["derived"] = mw.derive_packet(packet["sources"], [])
+        self.assertEqual(
+            packet["derived"]["pair_errors"],
+            [{"pool": NONCORE_A, "error": "missing_active_bin_price", "non_core": True}],
+        )
+
+    def test_noncore_snapshot_failure_syncs_only_when_pool_has_no_authoritative_position(self):
+        def fake_subprocess_run(*_args, **_kwargs):
+            return mock.Mock(
+                returncode=0,
+                stdout=json.dumps({"data": [hype_pool(), {"pool": BAD_POOL, "error": "rpc_failed", "ts_ms": NOW}]}),
+                stderr="",
+            )
 
         (mw.ROOT / "research/midcap_watchlist.json").write_text(
             json.dumps({"generated_at_ms": NOW, "qualified": [{"pool": BAD_POOL}]})
         )
-        with mock.patch.object(mw, "now_ms", return_value=NOW), \
+        with mock.patch.dict("os.environ", {"SOLANA_PUBLIC_KEY": "Wallet111111111111111111111111111111111"}, clear=False), \
+             mock.patch.object(mw, "now_ms", return_value=NOW), \
              mock.patch.object(mw, "collect_binance", return_value={"price": 100.0}), \
              mock.patch.object(mw, "collect_jupiter", return_value={"quote_base_usdc": 100.0}), \
              mock.patch.object(mw, "collect_pool_market", return_value={}), \
              mock.patch.object(mw, "collect_rpc_wallet", return_value={"usdc_balance": 10, "hype_balance": 1, "sol_balance": 1}), \
-             mock.patch.object(mw, "collect_meteora", side_effect=fake_collect_meteora):
+             mock.patch.object(mw, "resolve_node_binary", return_value="node"), \
+             mock.patch.object(mw.subprocess, "run", side_effect=fake_subprocess_run):
             packet, _wake = mw.collect_once()
         self.assertIn(HYPE_POOL, {p["pool"] for p in packet["derived"]["pools"]})
-        self.assertEqual(packet["derived"]["pair_errors"], [{"pool": BAD_POOL, "error": "rpc_failed"}])
+        self.assertEqual(packet["derived"]["pair_errors"], [{"pool": BAD_POOL, "error": "rpc_failed", "non_core": True}])
+        self.assertEqual(json.loads((mw.ROOT / "state/position_sync_status.json").read_text())["status"], "synced")
 
+        held = dict(noncore_position())
+        held.update({"pool": BAD_POOL, "position": "POS1", "tokenXMint": NONCORE_MINT, "tokenYMint": mw.QUOTE})
+        (mw.ROOT / "state/open_positions.json").write_text(json.dumps([held]))
+        with mock.patch.dict("os.environ", {"SOLANA_PUBLIC_KEY": "Wallet111111111111111111111111111111111"}, clear=False), \
+             mock.patch.object(mw, "now_ms", return_value=NOW), \
+             mock.patch.object(mw, "collect_binance", return_value={"price": 100.0}), \
+             mock.patch.object(mw, "collect_jupiter", return_value={"quote_base_usdc": 100.0}), \
+             mock.patch.object(mw, "collect_pool_market", return_value={}), \
+             mock.patch.object(mw, "collect_rpc_wallet", return_value={"usdc_balance": 10, "hype_balance": 1, "sol_balance": 1}), \
+             mock.patch.object(mw, "resolve_node_binary", return_value="node"), \
+             mock.patch.object(mw.subprocess, "run", side_effect=fake_subprocess_run):
+            mw.collect_once()
+        self.assertEqual(json.loads((mw.ROOT / "state/position_sync_status.json").read_text())["status"], "unknown_block_exposure_increase")
 
-class NoncorePairErrorSyncGateTests(unittest.TestCase):
-    def test_noncore_pair_errors_do_not_block_core_position_sync(self):
-        from scripts.market_watch import supported_pool
-        # direct check of the gate predicate shape: non_core-tagged errors are excluded
-        pair_errors = [{'pool': 'NONCORE', 'error': 'boom', 'non_core': True}]
-        core = [e for e in pair_errors if not e.get('non_core')]
-        self.assertEqual(core, [])
-        pair_errors.append({'pool': 'COREPOOL', 'error': 'boom'})
-        core = [e for e in pair_errors if not e.get('non_core')]
-        self.assertEqual(len(core), 1)
+    def test_noncore_position_range_wakes_fire(self):
+        cases = [
+            ("out_of_range", noncore_position(lower=101, upper=110)),
+            ("position_near_edge", noncore_position(lower=99, upper=110)),
+        ]
+        for code, position in cases:
+            with self.subTest(code=code):
+                packet = {"schema_version": 1, "ts_ms": NOW, "sources": self.sources([noncore_pool(positions=[position])])}
+                packet["derived"] = mw.derive_packet(packet["sources"], [])
+                policy = mw.validate_policy({"schema_version": 1, "enabled_conditions": ["position_range_risk"], "cooldown_seconds": 0})
+                wake = mw.evaluate(packet, policy, {}, apply_cd=False, external_state=False)
+                self.assertIn(code, {r["code"] for r in wake["reasons"]})
 
 
 if __name__ == "__main__":

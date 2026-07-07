@@ -33,6 +33,7 @@ ACTIVE_PENDING_STATUSES=('built','intent','intent_prepared','building','simulate
 MIDCAP_WATCHLIST_PATH=Path('research/midcap_watchlist.json')
 MIDCAP_WATCHLIST_FRESH_MS=6*60*60*1000
 MAX_MIDCAP_WATCHLIST_POOLS=3
+POOL_ADDRESS_RE=re.compile(r'[1-9A-HJ-NP-Za-km-z]{32,44}')
 
 def safe_error(value):
     return re.sub(r"https?://[^\s'\"/]+(?:/[^\s'\"]*)?", '[redacted-url]', str(value))
@@ -344,29 +345,16 @@ def _noncore_position_pools(authoritative_positions, allowed_mints):
     return out
 
 def _watchlist_pool_address(row):
-    if isinstance(row, str): return row
     if not isinstance(row, dict): return None
-    for key in ('pool','pool_address','address','pairAddress'):
-        if isinstance(row.get(key), str) and row.get(key): return row.get(key)
+    pool=row.get('pool')
+    if isinstance(pool, str) and POOL_ADDRESS_RE.fullmatch(pool):
+        return pool
     return None
 
 def _watchlist_qualified_rows(data):
-    if isinstance(data, dict):
-        if isinstance(data.get('qualified'), list): return data.get('qualified') or []
-        rows=data.get('pools') or data.get('candidates') or []
-    elif isinstance(data, list):
-        rows=data
-    else:
+    if not isinstance(data, dict) or not isinstance(data.get('qualified'), list):
         return []
-    out=[]
-    for row in rows or []:
-        if isinstance(row, str):
-            out.append(row); continue
-        if not isinstance(row, dict): continue
-        status=str(row.get('status') or row.get('classification') or row.get('decision') or '').lower()
-        if row.get('qualified') is True or status == 'qualified':
-            out.append(row)
-    return out
+    return [row for row in data.get('qualified') or [] if isinstance(row, dict) and isinstance(row.get('pool'), str)]
 
 def _midcap_watchlist_pools(now=None):
     p=ROOT/MIDCAP_WATCHLIST_PATH
@@ -440,6 +428,18 @@ def pair_ok(pool): return {pool.get('tokenX',{}).get('mint'), pool.get('tokenY',
 def supported_pool(pool):
     mints={pool.get('tokenX',{}).get('mint'), pool.get('tokenY',{}).get('mint')}
     return QUOTE in mints and None not in mints
+
+def _position_pools(rows):
+    return {p.get('pool') for p in (rows or []) if isinstance(p, dict) and p.get('pool')}
+
+def _core_pair_errors(pair_errors, protected_pools=None):
+    protected=set(protected_pools or [])
+    return [e for e in (pair_errors or []) if isinstance(e, dict) and (not e.get('non_core') or e.get('pool') in protected)]
+
+def core_pair_errors(derived):
+    d=derived or {}
+    protected=_position_pools(d.get('authoritative_positions')) | _position_pools(d.get('positions'))
+    return _core_pair_errors(d.get('pair_errors'), protected)
 
 def pool_token_prices(pool, base_price):
     tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{}); active=pool.get('activeBin') or {}
@@ -520,19 +520,24 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
     data=(sources.get('meteora') or {}).get('data') or []
     pool_market=(sources.get('pool_market') or {}).get('data') or {}
     prev_pos=previous_positions(authoritative_positions)
+    authoritative_pools=_position_pools(authoritative_positions)
     positions=[]; pools=[]; pair_errors=[]
     for pool in data:
+        non_core=bool(pool.get('_non_core_pool'))
         if pool.get('error'):
             err={'pool':pool.get('pool'),'error':pool.get('error')}
-            if pool.get('_non_core_pool'): err['non_core']=True
+            if non_core: err['non_core']=True
             pair_errors.append(err)
             continue
-        ok=pair_ok(pool) or (pool.get('_non_core_pool') and supported_pool(pool))
+        ok=pair_ok(pool) or (non_core and supported_pool(pool))
         if not ok:
             err={'pool':pool.get('pool'),'tokenX':pool.get('tokenX'),'tokenY':pool.get('tokenY')}
-            if pool.get('_non_core_pool'): err['non_core']=True
+            if non_core: err['non_core']=True
             pair_errors.append(err)
         active_bin=pool.get('activeBin') or {}; active=active_bin.get('binId'); tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{})
+        active_price=_float(active_bin.get('price'), None)
+        if non_core and ok and (active_price is None or active_price <= 0):
+            pair_errors.append({'pool':pool.get('pool'),'error':'missing_active_bin_price','non_core':True})
         reserve_x=(pool.get('reserves') or {}).get('xAmount') or {}; reserve_y=(pool.get('reserves') or {}).get('yAmount') or {}
         prices=pool_token_prices(pool, base_price)
         tvl=(ui(reserve_x.get('raw'), tx.get('decimals')) * (prices.get(tx.get('mint')) or 0)) + (ui(reserve_y.get('raw'), ty.get('decimals')) * (prices.get(ty.get('mint')) or 0))
@@ -550,17 +555,17 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
         fee_velocity_h1_usd_per_hour=volume_h1 * lp_fee_rate
         fee_velocity_usd_per_hour=fee_velocity_m5_usd_per_hour if volume_m5 > 0 else fee_velocity_h1_usd_per_hour
         fee_apr_estimate=(fee_velocity_usd_per_hour * 24 * 365 / tvl) if tvl else None
-        pools.append({'pool':pool.get('pool'),'pair_ok':ok,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'active_bin_depth_usd':active_bin_depth_usd,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_per_dollar_per_hour':(fee_velocity_usd_per_hour / tvl) if fee_velocity_usd_per_hour is not None and tvl and tvl > 0 else None,'fee_apr_estimate':fee_apr_estimate})
+        pools.append({'pool':pool.get('pool'),'pair_ok':ok,'non_core':non_core,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'active_bin_depth_usd':active_bin_depth_usd,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_per_dollar_per_hour':(fee_velocity_usd_per_hour / tvl) if fee_velocity_usd_per_hour is not None and tvl and tvl > 0 else None,'fee_apr_estimate':fee_apr_estimate})
         if not ok: continue
         for pos in pool.get('positions') or []:
             lb=pos.get('lowerBinId'); ub=pos.get('upperBinId')
             state=active_liquidity_state(pos, active, lb, ub)
             bin_step=_float(pool.get('binStep')); edge_pct=min(active-lb, ub-active)/(ub-lb)*100 if state['formally_in_range'] and ub>lb else None; edge_distance_bps=min(active-lb, ub-active)*bin_step if state['formally_in_range'] and ub>lb and bin_step else None
             vals=token_values(pool,pos,base_price); old=prev_pos.get(pos.get('publicKey'), {})
-            positions.append({'pool':pool.get('pool'),'position':pos.get('publicKey'),'tokenXMint':tx.get('mint'),'tokenYMint':ty.get('mint'),'tokenXDecimals':tx.get('decimals'),'tokenYDecimals':ty.get('decimals'),'activeBinId':active,'lowerBinId':lb,'upperBinId':ub, **state, 'newly_out_of_range':bool(state['formally_out_of_range'] and not old.get('out_of_range')),'newly_inactive_at_active_bin':bool(state['inactive_at_active_bin'] and not old.get('inactive_at_active_bin')),'edge_pct':edge_pct,'edge_distance_bps':edge_distance_bps,'totalXAmount':pos.get('totalXAmount'),'totalYAmount':pos.get('totalYAmount'),'feeX':pos.get('feeX'),'feeY':pos.get('feeY'), **vals,'claimable_fee_delta_usd':(vals['claimable_fee_usd']-float(old.get('claimable_fee_usd') or 0)) if old else None,'value_delta_usd':(vals['value_usd']-float(old.get('value_usd') or 0)) if old else None,'source_ts_ms':pool.get('ts_ms')})
+            positions.append({'pool':pool.get('pool'),'position':pos.get('publicKey'),'non_core':non_core,'tokenXMint':tx.get('mint'),'tokenYMint':ty.get('mint'),'tokenXDecimals':tx.get('decimals'),'tokenYDecimals':ty.get('decimals'),'activeBinId':active,'lowerBinId':lb,'upperBinId':ub, **state, 'newly_out_of_range':bool(state['formally_out_of_range'] and not old.get('out_of_range')),'newly_inactive_at_active_bin':bool(state['inactive_at_active_bin'] and not old.get('inactive_at_active_bin')),'edge_pct':edge_pct,'edge_distance_bps':edge_distance_bps,'totalXAmount':pos.get('totalXAmount'),'totalYAmount':pos.get('totalYAmount'),'feeX':pos.get('feeX'),'feeY':pos.get('feeY'), **vals,'claimable_fee_delta_usd':(vals['claimable_fee_usd']-float(old.get('claimable_fee_usd') or 0)) if old else None,'value_delta_usd':(vals['value_usd']-float(old.get('value_usd') or 0)) if old else None,'source_ts_ms':pool.get('ts_ms')})
     closed=[]; close_event_ids=[]; current_ids={p['position'] for p in positions}
     seen=load_json(Path('state/close_events_seen.json'), [])
-    if complete_owner_read and not pair_errors:
+    if complete_owner_read and not _core_pair_errors(pair_errors, authoritative_pools | _position_pools(positions)):
         for pid, old in prev_pos.items():
             ident=f"{old.get('pool')}:{pid}"
             if pid and pid not in current_ids and ident not in seen:
@@ -576,15 +581,16 @@ def mark_close_events_seen(event_ids):
 def add_histories(packet, prev_packet):
     prevd=(prev_packet or {}).get('derived') or {}; d=packet['derived']; old_hist=prevd.get('short_history') or {}
     perp=(d.get('market') or {}).get('perp') or {}
-    d['short_history']={'base_price_usd':(old_hist.get('base_price_usd') or old_hist.get('sol_price_usd') or [])[-11:]+[d.get('base_price_usd')],'tvl_usd':(old_hist.get('tvl_usd') or [])[-11:]+[sum(p.get('tvl_usd') or 0 for p in d.get('pools',[]))],'claimable_fee_usd':(old_hist.get('claimable_fee_usd') or [])[-11:]+[sum(p.get('claimable_fee_usd') or 0 for p in d.get('positions',[]))],'open_interest':(old_hist.get('open_interest') or [])[-11:]+[perp.get('open_interest')],'funding_rate':(old_hist.get('funding_rate') or [])[-11:]+[perp.get('funding_rate')]}
+    core_pools=[p for p in d.get('pools',[]) if not p.get('non_core')]
+    d['short_history']={'base_price_usd':(old_hist.get('base_price_usd') or old_hist.get('sol_price_usd') or [])[-11:]+[d.get('base_price_usd')],'tvl_usd':(old_hist.get('tvl_usd') or [])[-11:]+[sum(p.get('tvl_usd') or 0 for p in core_pools)],'claimable_fee_usd':(old_hist.get('claimable_fee_usd') or [])[-11:]+[sum(p.get('claimable_fee_usd') or 0 for p in d.get('positions',[]))],'open_interest':(old_hist.get('open_interest') or [])[-11:]+[perp.get('open_interest')],'funding_rate':(old_hist.get('funding_rate') or [])[-11:]+[perp.get('funding_rate')]}
     prev_ts=(prev_packet or {}).get('ts_ms'); dt=max((packet['ts_ms']-prev_ts)/1000,1) if prev_ts else None
     for pos in d.get('positions',[]) or []:
         delta=pos.get('claimable_fee_delta_usd')
         pos['position_fee_velocity_usd_per_hour']=(float(delta)/dt*3600 if dt and delta is not None else None)
     position_fees=sum(p.get('claimable_fee_delta_usd') or 0 for p in d.get('positions',[]))
-    pool_fee_velocity=sum(p.get('fee_velocity_usd_per_hour') or 0 for p in d.get('pools',[]) if p.get('pair_ok'))
-    top_pool=max((p for p in d.get('pools',[]) if p.get('pair_ok')), key=lambda p:p.get('fee_velocity_usd_per_hour') or 0, default=None)
-    best_pool=max((p for p in d.get('pools',[]) if p.get('pair_ok') and p.get('fee_per_dollar_per_hour') is not None), key=lambda p:p.get('fee_per_dollar_per_hour') or 0, default=None)
+    pool_fee_velocity=sum(p.get('fee_velocity_usd_per_hour') or 0 for p in core_pools if p.get('pair_ok'))
+    top_pool=max((p for p in core_pools if p.get('pair_ok')), key=lambda p:p.get('fee_velocity_usd_per_hour') or 0, default=None)
+    best_pool=max((p for p in core_pools if p.get('pair_ok') and p.get('fee_per_dollar_per_hour') is not None), key=lambda p:p.get('fee_per_dollar_per_hour') or 0, default=None)
     d['fee_generation']={
         'claimable_fee_delta_usd':position_fees,
         'position_fee_velocity_usd_per_hour':(position_fees/dt*3600 if dt else None),
@@ -600,7 +606,7 @@ def add_histories(packet, prev_packet):
 def derived_inventory(wallet, positions, hype_price):
     usdc=float((wallet or {}).get('usdc_balance') or 0); hype=float((wallet or {}).get('hype_balance') or 0)
     price=float(hype_price or 0); wallet_hype_usd=hype*price if price>0 else 0.0
-    pos_hype_usd=sum(float(p.get('tokenX_ui') or 0)*price for p in (positions or [])) if price>0 else 0.0
+    pos_hype_usd=sum(float(p.get('tokenX_ui') or 0)*price for p in (positions or []) if p.get('tokenXMint') == BASE or (p.get('tokenXMint') is None and not p.get('non_core'))) if price>0 else 0.0
     pos_usdc_usd=sum(float(p.get('tokenY_ui') or 0) for p in (positions or []))
     hype_exposure_usd=wallet_hype_usd+pos_hype_usd; usdc_exposure_usd=usdc+pos_usdc_usd
     pos_value=sum(float(p.get('value_usd') or 0) for p in (positions or []))
@@ -616,7 +622,7 @@ def derive_packet(sources, authoritative_positions):
     pools, positions, closed, pair_errors, close_event_ids=enrich_meteora(sources, base_price, authoritative_positions, bool(complete))
     wallet=sources.get('rpc_wallet_public',{}).get('data')
     market=dict(bd) if bd else {}; market.pop('_perp', None); market['perp']=_derive_perp(bd)
-    return {'base_symbol':BASE_SYMBOL,'quote_symbol':QUOTE_SYMBOL,'pair':PAIR,'base_price_usd':base_price,'hype_price_usd':base_price,'price_source_disagreement_bps':abs(bps_change(price_j, price_b) or 0) if price_b and price_j else None,'market':market,'jupiter':jd,'pools':pools,'positions':positions,'closed_positions':closed,'close_event_ids':close_event_ids,'pair_errors':pair_errors,'wallet':wallet,'position_read_complete':bool(complete),'inventory':derived_inventory(wallet, positions, base_price)}
+    return {'base_symbol':BASE_SYMBOL,'quote_symbol':QUOTE_SYMBOL,'pair':PAIR,'base_price_usd':base_price,'hype_price_usd':base_price,'price_source_disagreement_bps':abs(bps_change(price_j, price_b) or 0) if price_b and price_j else None,'market':market,'jupiter':jd,'pools':pools,'positions':positions,'closed_positions':closed,'close_event_ids':close_event_ids,'pair_errors':pair_errors,'authoritative_positions':authoritative_positions if isinstance(authoritative_positions, list) else [],'wallet':wallet,'position_read_complete':bool(complete),'inventory':derived_inventory(wallet, positions, base_price)}
 
 def validate_policy(policy):
     if not all(k in policy for k in ['schema_version','enabled_conditions','cooldown_seconds']): raise ValueError('missing required wake policy fields')
@@ -706,7 +712,7 @@ def scheduled_review_guard(packet, limits, external_state=True):
         else:
             new_pending=[p for p in pending if isinstance(p,dict) and p.get('status') in ACTIVE_PENDING_STATUSES]
             pending_ok=len([p for p in new_pending if not p.get('manual_review_required')])==0
-    return sources_ok and dis_ok and not d.get('pair_errors') and pending_ok
+    return sources_ok and dis_ok and not core_pair_errors(d) and pending_ok
 
 def _valid_until_ms(value):
     if value is None: return None
@@ -892,10 +898,11 @@ def persist_wake_condition_state(state):
 
 def raw_reasons(packet, policy, limits, now=None, external_state=True):
     reasons=[]; enabled=set(policy.get('enabled_conditions',[])); d=packet.get('derived') or {}
+    blocking_pair_errors=core_pair_errors(d)
     if external_state and (ROOT/limits.get('emergency_stop_path','state/emergency_stop')).exists() and 'emergency_stop' in enabled: reasons.append({'code':'emergency_stop','severity':'critical','cooldown_exempt':True})
     stale=[name for name,src in (packet.get('sources') or {}).items() if not src.get('ok') or src.get('age_seconds',0)>limits.get('max_data_age_seconds',180)]
     if stale and policy.get('stale_data_wakes') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'stale_or_disagreeing_data','sources':stale,'severity':'high'})
-    if d.get('pair_errors') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'wrong_pair_configured','pools':[x.get('pool') for x in d['pair_errors']],'severity':'critical','cooldown_exempt':True})
+    if blocking_pair_errors and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'wrong_pair_configured','pools':[x.get('pool') for x in blocking_pair_errors],'severity':'critical','cooldown_exempt':True})
     dis=d.get('price_source_disagreement_bps')
     if dis is not None and dis>limits.get('max_source_price_disagreement_bps',75) and policy.get('source_disagreement_wakes') and 'stale_or_disagreeing_data' in enabled: reasons.append({'code':'source_disagreement','bps':dis,'severity':'high','magnitude_tier':magnitude_severity(dis, limits.get('max_source_price_disagreement_bps',75))})
     active_pending_count = None
@@ -912,16 +919,16 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
     dis_ok=dis is None or dis <= limits.get('max_source_price_disagreement_bps',75)
     pending_ok=active_pending_count in (None,0)
     if 'flat_entry_review' in enabled and policy.get('flat_entry_review_wakes', True) and not (d.get('positions') or []):
-        if sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+        if sources_ok and dis_ok and not blocking_pair_errors and pending_ok:
             reasons.append({'code':'flat_entry_review','severity':'low','position_count':0,'interval_seconds':int(policy.get('flat_entry_review_interval_seconds',3600) or 3600)})
     if 'active_portfolio_review' in enabled and policy.get('active_portfolio_review_wakes', True) and (d.get('positions') or []):
-        if sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+        if sources_ok and dis_ok and not blocking_pair_errors and pending_ok:
             reasons.append({'code':'active_portfolio_review','severity':'low','position_count':len(d.get('positions') or []),'interval_seconds':int(policy.get('active_portfolio_review_interval_seconds',7200) or 7200)})
     inv=d.get('inventory') or {}
     if 'inventory_below_band' in enabled:
         min_share=float(policy.get('inventory_min_hype_share_pct',70) or 70); min_equity=float(policy.get('inventory_min_equity_usd',200) or 200)
         hype_share=inv.get('hype_share_pct'); equity=float(inv.get('hype_exposure_usd') or 0)+float(inv.get('usdc_exposure_usd') or 0)
-        if hype_share is not None and equity >= min_equity and float(hype_share) < min_share and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+        if hype_share is not None and equity >= min_equity and float(hype_share) < min_share and sources_ok and dis_ok and not blocking_pair_errors and pending_ok:
             status=inventory_posture_record_status(packet, now)
             if status != 'valid':
                 alpha=_inventory_alpha(packet, policy, external_state=external_state)
@@ -929,7 +936,7 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
     total_claimable=sum(float(p.get('claimable_fee_usd') or 0) for p in d.get('positions') or [])
     if 'claim_fees_due' in enabled and (d.get('positions') or []):
         min_claimable=float(policy.get('claim_min_claimable_usd',3.0) or 3.0)
-        if total_claimable >= min_claimable and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+        if total_claimable >= min_claimable and sources_ok and dis_ok and not blocking_pair_errors and pending_ok:
             reasons.append({'code':'claim_fees_due','severity':'low','claimable_usd':round(total_claimable,2),'interval_seconds':int(policy.get('claim_review_interval_seconds',21600) or 21600)})
     if 'strategy_recommendation' in enabled and policy.get('strategy_recommendation_wakes', True):
         active_recs=[]
@@ -941,7 +948,7 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
             max_usd=rec.get('max_usd')
             if isinstance(max_usd,(int,float)) and max_usd>limits.get('max_usd_per_position',250): continue
             active_recs.append({'id':rec.get('id'),'strategy_id':rec.get('strategy_id'),'pool':rec.get('pool'),'confidence':rec.get('confidence'),'max_usd':rec.get('max_usd')})
-        if active_recs and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
+        if active_recs and sources_ok and dis_ok and not blocking_pair_errors and pending_ok:
             reasons.append({'code':'strategy_recommendation','severity':'medium','recommendations':active_recs[:5],'count':len(active_recs)})
     m=d.get('market') or {}; rets=m.get('price_returns_bps') or {}
     if 'material_price_move' in enabled and (abs(rets.get('5m') or 0)>=policy.get('material_price_move_bps_5m',60) or abs(rets.get('15m') or 0)>=policy.get('material_price_move_bps_15m',120)):
@@ -1050,7 +1057,7 @@ def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
             pending,pending_error=load_json_checked(Path('state/pending_transactions.json'), [], expected_type=list, empty_is_error=True, missing_is_error=True)
             active_pending=[] if pending_error else [p for p in pending if isinstance(p,dict) and p.get('status') in ACTIVE_PENDING_STATUSES and not p.get('manual_review_required')]
             positions=d.get('positions') or []
-            healthy=not d.get('pair_errors') and not pending_error and not active_pending and all(p.get('active_liquidity_in_range') is True and not p.get('economically_out_of_range') and not p.get('newly_out_of_range') and not p.get('newly_inactive_at_active_bin') for p in positions)
+            healthy=not core_pair_errors(d) and not pending_error and not active_pending and all(p.get('active_liquidity_in_range') is True and not p.get('economically_out_of_range') and not p.get('newly_out_of_range') and not p.get('newly_inactive_at_active_bin') for p in positions)
             if last_wake is not None and now-last_wake<coalesce_ms and all(r.get('code') in opportunistic for r in reasons) and healthy:
                 suppressed_healthy=[{'code':r.get('code'),'fingerprint':fingerprint(r),'last_ms':last_wake} for r in reasons]
                 reasons=[]
@@ -1082,11 +1089,11 @@ def collect_once():
     packet={'schema_version':1,'ts_ms':now_ms(),'universe':UNIVERSE,'sources':sources,'derived':derive_packet(sources, authoritative),'policy_error':perr}; add_histories(packet, prev)
     if watchlist_note and watchlist_note.get('status') != 'fresh':
         packet['derived']['non_core_pool_watchlist']=watchlist_note
-    core_pair_errors=[e for e in (packet['derived'].get('pair_errors') or []) if not e.get('non_core')]
-    if sources['meteora'].get('ok') and sources['rpc_wallet_public'].get('ok') and not core_pair_errors:
+    blocking_pair_errors=core_pair_errors(packet['derived'])
+    if sources['meteora'].get('ok') and sources['rpc_wallet_public'].get('ok') and not blocking_pair_errors:
         write_json(Path('state/open_positions.json'), packet['derived'].get('positions') or []); write_json(Path('state/position_sync_status.json'), {'status':'synced','ts_ms':packet['ts_ms'],'count':len(packet['derived'].get('positions') or [])})
     else:
-        write_json(Path('state/position_sync_status.json'), {'status':'unknown_block_exposure_increase','ts_ms':packet['ts_ms'],'reason':sources['meteora'].get('error') or sources['rpc_wallet_public'].get('error') or packet['derived'].get('pair_errors')})
+        write_json(Path('state/position_sync_status.json'), {'status':'unknown_block_exposure_increase','ts_ms':packet['ts_ms'],'reason':sources['meteora'].get('error') or sources['rpc_wallet_public'].get('error') or blocking_pair_errors or packet['derived'].get('pair_errors')})
     wake=evaluate(packet, policy, limits); cooldown_state=wake.pop('_cooldown_state', None); invalidation_registry_state=wake.pop('_invalidation_registry_state', None); wake_condition_state=wake.pop('_wake_condition_state', None); write_json(Path('state/latest_market_packet.json'), packet); write_json(Path('state/latest_wake_evaluation.json'), wake); append_jsonl(Path('history/market_snapshots.jsonl'), {'packet':packet,'wake':wake}); persist_cooldown_state(cooldown_state); persist_invalidation_registry(invalidation_registry_state); persist_wake_condition_state(wake_condition_state); mark_close_events_seen(packet['derived'].get('close_event_ids') or []); return packet,wake
 
 def main():
