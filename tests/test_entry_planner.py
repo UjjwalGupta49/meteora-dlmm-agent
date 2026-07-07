@@ -24,12 +24,13 @@ def tick(i, price, fee=100.0, tvl=1000.0, active_bin_depth=None):
     return out
 
 
-def planner_row(side, price_range_pct, net, velocity, coverage=100.0, active=100.0, radius=12):
+def planner_row(side, price_range_pct, net, velocity, coverage=100.0, active=100.0, radius=12, shape='spot'):
     return {
         'side': side,
         'radius': radius,
         'width_bins': 2 * radius + 1 if side == 'two_sided' else radius,
         'price_range_pct': price_range_pct,
+        'shape': shape,
         'fee_velocity_usd_per_hour': velocity,
         'net_usd': net,
         'fee_model_coverage_pct': coverage,
@@ -180,6 +181,7 @@ class EntryPlannerTests(unittest.TestCase):
             'radius': 18,
             'width_bins': 18,
             'price_range_pct': 3.6,
+            'shape': 'spot',
             'blended_fee_velocity_usd_per_hour': 3.0,
             'blended_net_usd': 12.0,
             'fee_model_coverage_pct': 80.0,
@@ -220,6 +222,29 @@ class EntryPlannerTests(unittest.TestCase):
         ticks = [tick(i, 100.0 * (1.002 ** i), tvl=None) for i in range(24)]
         self.assertEqual(plan(ticks, 100.0, [12], 20.0),
                          {'ok': False, 'reason': 'no_pool_tvl_in_window'})
+
+    def test_default_plan_rows_have_spot_shape(self):
+        ticks = [tick(i, 100.0 * (1.002 ** i)) for i in range(24)]
+        rows = plan(ticks, 100.0, [12], 20.0)['rows']
+        self.assertTrue(rows)
+        self.assertTrue(all(row['shape'] == 'spot' for row in rows))
+
+    def test_default_cli_rows_have_spot_shape(self):
+        ticks = [tick(i, 100.0 * (1.002 ** i)) for i in range(24)]
+        with patch.object(entry_planner, 'latest_window', return_value=(ticks, None, None, 20.0)):
+            with patch.object(sys, 'argv', ['entry_planner.py', '--pool', 'POOL', '--usd', '100', '--radii', '12']):
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    self.assertEqual(entry_planner.main(), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertTrue(all(row['shape'] == 'spot' for row in payload['rows']))
+
+    def test_shapes_cli_sweeps_multiple_shapes(self):
+        ticks = [tick(i, 100.0 * (1.002 ** i)) for i in range(24)]
+        rows = plan(ticks, 100.0, [12], 20.0, shapes=['spot', 'curve', 'bid_ask'])['rows']
+        shapes = {row['shape'] for row in rows}
+        self.assertEqual(shapes, {'spot', 'curve', 'bid_ask'})
+        self.assertEqual(len(rows), 9)
 
 
 if __name__ == '__main__':

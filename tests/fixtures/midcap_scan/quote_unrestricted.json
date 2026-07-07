@@ -1,0 +1,10 @@
+{
+  "routePlan": [
+    {
+      "swapInfo": {
+        "ammKey": "pool_pass_high"
+      }
+    }
+  ],
+  "priceImpactPct": "0.0007"
+}

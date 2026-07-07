@@ -1,0 +1,17 @@
+[
+ {
+  "id": "PassMint111111111111111111111111111111111",
+  "symbol": "PASS_DUP",
+  "mcap": 12000000,
+  "firstPool": {
+   "createdAt": "2026-07-01T00:00:00Z"
+  },
+  "stats24h": {
+   "buyOrganicVolume": 3600000,
+   "sellOrganicVolume": 3400000,
+   "numTraders": 900,
+   "priceChange": 8
+  },
+  "organicScoreLabel": "high"
+ }
+]

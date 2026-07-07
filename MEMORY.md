@@ -4,9 +4,9 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
 - Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **2 open** `two_sided_spot_lp`: **F2Bst** FSeTsxP2 ~$234 (**downside OOR**, HYPE-only); **6F4r** 38JMUoam ~$273 (in-range **lower edge 0%**, ~0.78/h). ~0.58 SOL; **hype_share** ~42% / USDC ~$696.
-- Pending: **rebalance** FSeTsxP2 remove **unknown** (manual_review; sig not_found — blocks F2Bst rebalance/claim; 6F4r ops OK). Last decision: **claim_fees** 6F4r on **active_portfolio_review**; hold book (no 6F4r rebalance while active earning; no duplicate add; F2Bst claim blocked).
-- **Primary grade:** equity vs hold-HYPE negative (~-$62); deliberate USDC dry powder + two-sided on best_per_dollar pools per posture.
+- Portfolio: **3 open** `two_sided_spot_lp`: **ANCx** 4oDBT88 ~$266 (**active-at-bin** r12 2.4% learning entry); **F2Bst** FSeTsxP2 ~$232 (**downside OOR**, HYPE-only, do not touch while pending unknown); **6F4r** D3d2ruhJ ~$263 (**active-at-bin** r24 two_sided post-downside-OOR). ~0.527 SOL; **hype_share** ~46.5% / USDC exposure ~$639 after sync.
+- Pending: **rebalance** FSeTsxP2 remove **unknown** (manual_review; sig not_found after reconcile — blocks touching that F2Bst position only). Do not duplicate F2Bst remove until pending expires_dropped or manual clear; manage other positions normally.
+- **Primary grade:** equity vs hold-HYPE still negative (~-$41.5 on latest alpha scoreboard), but 24h delta improved (+$24.4); deliberate USDC dry powder + active ANCx/6F4r exposure per posture; new adds require sizer/cost clearance.
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18

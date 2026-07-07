@@ -1,0 +1,33 @@
+{
+  "owner": "meteoratrader",
+  "editable_by_reflection": true,
+  "note": "Scanner bars. token_safety thresholds live in trading_limits.json (user-owned). min_organic_volume_24h_usd measures Jupiter ORGANIC (de-washed) volume \u2014 calibrated 2026-07-08 against live toptraded distribution (organic $1M ~ total $5M doctrine bar).",
+  "min_organic_volume_24h_usd": 1000000,
+  "buy_sell_ratio_band": [
+    0.33,
+    3.0
+  ],
+  "min_traders_24h": 500,
+  "max_abs_price_change_24h_pct": 30,
+  "pool_tvl_band_usd": [
+    500000,
+    5000000
+  ],
+  "bin_step_band": [
+    20,
+    100
+  ],
+  "base_fee_band_pct": [
+    0.2,
+    1.0
+  ],
+  "min_pool_fees_24h_usd": 5000,
+  "min_projected_fee_tvl_pct_day": 1.5,
+  "exit_fee_tvl_pct_day": 1.0,
+  "fee_proportionality_tolerance": 0.5,
+  "fee_proportionality_upper_multiple": 3.0,
+  "max_price_impact_bps_at_size": 20,
+  "probe_size_usd": 150,
+  "max_qualified": 5,
+  "default_net_pnl_stop_pct": -10
+}
