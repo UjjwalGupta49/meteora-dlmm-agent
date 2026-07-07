@@ -238,3 +238,55 @@ Alpha outcome pending — the Case 3 decomposition is the scoreboard.
 **Reusable lessons.** #9, #10 above; plus the live-state sync rule: commit the VM's
 learned-state drift (MEMORY.md, registries, pools, cards) to main *before* merging any batch,
 or the deploy collides with the live agent's own edits.
+
+## Case 11 — The midcap-income fleet: product pivot to realized income (2026-07-08)
+
+**Problem.** Operator redefined the product after the market-making analysis: not benchmark
+tracking, not directional timing — a fee-desk whose primary metric is REALIZED income swept to
+USDC, expanding beyond HYPE/USDC into scanner-qualified mid-cap pools with agent-autonomous
+token selection behind a deterministic safety gate. Nothing existed: no income realization, no
+universe machinery, no non-core stops, one liquidity shape ever used.
+
+**Method (fleet7).** 10 work items; specs with fixed schemas/contracts written before launch;
+3–4 Codex gpt-5.5-high + 3 Composer 2.5 in parallel worktrees off `midcap-income`; orchestrator
+strict review per diff PLUS a fresh-context Fable 5 reviewer per branch with failure-mode-attack
+mandates; every finding fixed before merge; live end-to-end runs (scanner against real APIs)
+before deploy; wave 1 (8 items) merged to main PR #90 and deployed same-day, W6 watcher +
+W10 executor pricing serialized behind extra review.
+
+**Review catches that mattered (each would have been live).** (a) Income sweep idempotency
+state persisted only after the claim loop — a mid-loop crash could double-claim and sell
+wallet HYPE that wasn't fee income. (b) Safety gate: `json.loads` accepts NaN → NaN mcap/
+topHolders PASSED the comparisons (fail-open); tests also polluted the live `state/` dir.
+(c) Scanner: spec'd API host was DEAD (dlmm-api.meteora.ag 404s; live host is
+dlmm.datapi.meteora.ag with a different schema) — the spec itself was the phantom source; plus
+universe paging infeasible (116k pools → per-token discovery via DexScreener). (d) Price legs:
+a 5-minute outage of both price feeds yields fresh-looking value_usd≈0 rows → net PnL −100% →
+would market-close a healthy position with the min-lifetime override while the LLM is dead;
+fixed value<=0 → unevaluable. (e) Watcher: non-core pool errors would silently DROP non-core
+positions from authoritative state, junk watchlist strings could poison the whole meteora read
+via ','.join, and non-core pools leaked into HYPE fee analytics.
+
+**Live-run catches AFTER green tests (real-output rule vindicated thrice).**
+`organicScoreLabel` read from stats24h but it is a top-level token field (fixtures had encoded
+the same wrong placement — green tests, zero tokens ever qualifying); `from scripts import x`
+fails when the script runs as `python3 scripts/x.py` (twice: executor gate + scanner);
+gas-reserve SOL passed intake as a "candidate". Also: my own `grep -E '^(OK|Ran)'` pattern
+does not match "FAILED" — two commits landed with failing suites before I caught the pattern
+bug. Verification greps must include FAILED.
+
+**Measured outcome (deploy-day).** 459 tests green on VM (was 376). Live-verified: scanner
+funnel 32→6→0 (honest empty watchlist on the day's tape; cbBTC failed the gate fail-closed,
+25MB RSS), income sweep dry-run correct below threshold, core_metrics live (maxDD 2.10%
+computed from real curve), enforcer unchanged, watcher ticks rc=0. Product metrics
+pre-registered: income $30/wk by week 2 → $50/wk by week 6; midcap cohort net ≥+0.4%/day and
+>0 per rolling 10; stop-outs <1/6; scanner precision@24h ≥60%; maxDD ≤6%.
+Outcome: pending — first weekly core-metrics line ~2026-07-13.
+
+**Reusable lessons.** (1) A spec can be the phantom data source — capture one real API
+response before writing schema contracts into specs. (2) `from scripts import x` breaks under
+direct script execution; dual-path import for any intra-repo import in a cron script.
+(3) Funnel-count telemetry catches calibration and field-placement bugs that green unit tests
+cannot — build it into every multi-stage screen and run the tool live once before deploy.
+(4) Fresh-context adversarial reviewers with attack mandates found live-capital defects in 7
+of 9 branches that both the implementer's tests and my first-pass review missed.

@@ -70,7 +70,7 @@ async function one(pool){
     tokenX: await mintInfo(connection, tokenXMint),
     tokenY: await mintInfo(connection, tokenYMint),
     binStep: dlmm.lbPair.binStep,
-    activeBin:{binId:activeBin.binId, price:s(activeBin.pricePerToken || activeBin.price), xAmount:s(activeBin.xAmount), yAmount:s(activeBin.yAmount), supply:s(activeBin.supply)},
+    activeBin:{binId:activeBin.binId, price:s(activeBin.pricePerToken), xAmount:s(activeBin.xAmount), yAmount:s(activeBin.yAmount), supply:s(activeBin.supply)},
     reserves:{x: s(dlmm.lbPair.reserveX), y: s(dlmm.lbPair.reserveY), xAmount: await tokenAmount(connection, dlmm.lbPair.reserveX), yAmount: await tokenAmount(connection, dlmm.lbPair.reserveY)},
     feeInfo,
     dynamicFee: s(dynamicFee),
