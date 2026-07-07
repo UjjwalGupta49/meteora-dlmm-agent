@@ -281,8 +281,7 @@ class ExecutorTokenSafetyIntegrationTests(unittest.TestCase):
             ex.main()
 
 
-if __name__ == "__main__":
-    unittest.main()
+
 
 class NoncoreAllocationGateTests(unittest.TestCase):
     def setUp(self):
@@ -319,3 +318,20 @@ class NoncoreAllocationGateTests(unittest.TestCase):
             self.gate(self.policy, {'wallet': {}}, [], self.allowed, 10.0)
         self.assertIn('equity_unavailable_for_noncore_cap', str(ctx.exception))
 
+class NanAndBoolFailClosedTests(unittest.TestCase):
+    def test_nan_mcap_and_top_holders_fail_closed(self):
+        import copy, json as _json
+        from pathlib import Path as _P
+        base = _json.loads(_P('tests/fixtures/token_safety/jupiter_pass.json').read_text())
+        rug = _json.loads(_P('tests/fixtures/token_safety/rugcheck_pass.json').read_text())
+        token = copy.deepcopy(base[0] if isinstance(base, list) else base)
+        token['mcap'] = float('nan')
+        token['audit']['topHoldersPercentage'] = True
+        import scripts.token_safety as ts
+        reasons = ts._evaluate_checks(token, rug, ts.DEFAULT_CONFIG, 0)
+        self.assertIn('mcap_unknown', reasons)
+        self.assertIn('top_holders_pct_unknown', reasons)
+
+
+if __name__ == "__main__":
+    unittest.main()

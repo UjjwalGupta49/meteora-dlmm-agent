@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import os
 import sys
@@ -13,7 +14,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE_PATH = ROOT / "state" / "token_safety_cache.json"
 JUPITER_SEARCH = "https://lite-api.jup.ag/tokens/v2/search?query="
 RUGCHECK_SUMMARY = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
 FAIL_CACHE_MS = 3_600_000
@@ -56,6 +56,10 @@ def load_config(config=None):
     return merged
 
 
+def _finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def parse_iso_ms(value):
     if not isinstance(value, str) or not value.strip():
         return None
@@ -85,11 +89,15 @@ def _verdict(mint, passed, reasons, checked_at_ms, report):
     }
 
 
+def _cache_path() -> Path:
+    return ROOT / "state" / "token_safety_cache.json"
+
+
 def _load_cache():
-    if not CACHE_PATH.is_file():
+    if not _cache_path().is_file():
         return {}
     try:
-        data = json.loads(CACHE_PATH.read_text())
+        data = json.loads(_cache_path().read_text())
     except Exception:
         return {}
     return data if isinstance(data, dict) else {}
@@ -104,14 +112,17 @@ def _cache_get(mint, now_ms, force):
     expires_ms = entry.get("expires_ms")
     if not isinstance(expires_ms, (int, float)) or now_ms >= int(expires_ms):
         return None
-    return {k: entry[k] for k in ("mint", "passed", "reasons", "checked_at_ms", "report", "report_hash") if k in entry}
+    keys = ("mint", "passed", "reasons", "checked_at_ms", "report", "report_hash")
+    if any(k not in entry for k in keys) or not isinstance(entry["passed"], bool):
+        return None
+    return {k: entry[k] for k in keys}
 
 
 def _cache_put(verdict, cfg):
     cache = _load_cache()
     ttl_ms = int(cfg["cache_hours"] * 3_600_000) if verdict["passed"] else FAIL_CACHE_MS
     cache[verdict["mint"]] = {**verdict, "expires_ms": verdict["checked_at_ms"] + ttl_ms}
-    write_json(CACHE_PATH, cache)
+    write_json(_cache_path(), cache)
 
 
 def _fetch_jupiter(mint, http):
@@ -178,7 +189,7 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
         elif not freeze_disabled:
             reasons.append("freeze_authority_enabled")
         top_holders = audit.get("topHoldersPercentage")
-        if top_holders is None:
+        if not _finite_number(top_holders):
             reasons.append("top_holders_pct_unknown")
         elif float(top_holders) > float(cfg["max_top_holders_pct"]):
             reasons.append("top_holders_pct_exceeded")
@@ -192,13 +203,13 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
         reasons.append("token_too_young")
 
     mcap = jupiter.get("mcap")
-    if mcap is None:
+    if not _finite_number(mcap):
         reasons.append("mcap_unknown")
     elif float(mcap) < float(cfg["min_mcap_usd"]):
         reasons.append("mcap_below_minimum")
 
     holder_count = jupiter.get("holderCount")
-    if holder_count is None:
+    if not _finite_number(holder_count):
         reasons.append("holder_count_unknown")
     elif int(holder_count) < int(cfg["min_holder_count"]):
         reasons.append("holder_count_below_minimum")
