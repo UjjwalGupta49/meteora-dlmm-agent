@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -209,7 +210,16 @@ def save_invalidation_registry(registry):
     write_json(Path("state/invalidation_registry.json"), registry)
 
 
-def upsert_invalidation_registry(position, pool, strategy_id, prediction, invalidation_trigger=None, opened_ms=None):
+def upsert_invalidation_registry(
+    position,
+    pool,
+    strategy_id,
+    prediction,
+    invalidation_trigger=None,
+    opened_ms=None,
+    net_pnl_stop_pct=None,
+    close_on_full_fill_below=False,
+):
     if not position:
         return
     registry = load_invalidation_registry()
@@ -224,6 +234,10 @@ def upsert_invalidation_registry(position, pool, strategy_id, prediction, invali
     }
     if prev.get("econ_oor_since_ms") is not None:
         entry["econ_oor_since_ms"] = prev["econ_oor_since_ms"]
+    if net_pnl_stop_pct is not None:
+        entry["net_pnl_stop_pct"] = float(net_pnl_stop_pct)
+    if close_on_full_fill_below:
+        entry["close_on_full_fill_below"] = True
     registry[position] = entry
     save_invalidation_registry(registry)
 
@@ -253,6 +267,8 @@ def sync_invalidation_registry_from_record(record, result=None):
                 strategy_id=intent.get("strategyId"),
                 prediction=intent.get("prediction"),
                 invalidation_trigger=intent.get("invalidationTrigger"),
+                net_pnl_stop_pct=intent.get("netPnlStopPct"),
+                close_on_full_fill_below=bool(intent.get("closeOnFullFillBelow")),
             )
     elif action == "close" and status == "confirmed":
         remove_invalidation_registry(record.get("position"))
@@ -268,6 +284,8 @@ def sync_invalidation_registry_from_record(record, result=None):
                 strategy_id=add.get("strategyId"),
                 prediction=add.get("prediction"),
                 invalidation_trigger=add.get("invalidationTrigger"),
+                net_pnl_stop_pct=add.get("netPnlStopPct"),
+                close_on_full_fill_below=bool(add.get("closeOnFullFillBelow")),
             )
 
 
@@ -1089,6 +1107,17 @@ def add_enter_arguments(parser):
     parser.add_argument("--bin-radius", type=int, default=10)
     parser.add_argument("--strategy-type", default="SpotBalanced")
     parser.add_argument("--slippage-bps", type=int, default=100)
+    parser.add_argument("--net-pnl-stop-pct", type=float,
+                        help="optional negative net-PnL percentage stop recorded for deterministic enforcement")
+    parser.add_argument("--close-on-full-fill-below", action="store_true",
+                        help="record deterministic close on full-fill below range after confirmation dwell")
+
+
+def validate_price_leg_args(args):
+    if args.net_pnl_stop_pct is not None:
+        value = args.net_pnl_stop_pct
+        if not math.isfinite(value) or value >= 0:
+            raise RuntimeError("net_pnl_stop_pct_must_be_negative")
 
 
 def prepare_rebalance_resume(intent_id, submit):
@@ -1224,6 +1253,7 @@ def main():
 
         if args.action == "enter":
             attribution_note = require_entry_attribution(args.strategy_id, args.prediction, bool(args.submit))
+            validate_price_leg_args(args)
             validate_bins(args)
             total_x = nonneg_int(args.total_x_amount, "total_x_amount")
             total_y = nonneg_int(args.total_y_amount, "total_y_amount")
@@ -1266,6 +1296,10 @@ def main():
             }
             if token_safety_hash:
                 payload["tokenSafetyReportHash"] = token_safety_hash
+            if args.net_pnl_stop_pct is not None:
+                payload["netPnlStopPct"] = args.net_pnl_stop_pct
+            if args.close_on_full_fill_below:
+                payload["closeOnFullFillBelow"] = True
             if attribution_note:
                 payload["attributionWarning"] = attribution_note["attribution_warning"]
             intent_id = make_intent("enter", payload, args.submit)
@@ -1292,6 +1326,7 @@ def main():
 
         elif args.action == "rebalance":
             require_entry_attribution(args.strategy_id, args.prediction, bool(args.submit))
+            validate_price_leg_args(args)
             if valid_bps(args.remove_bps, "remove_bps", full_close=True) != 10_000:
                 raise RuntimeError("rebalance_requires_full_close")
             validate_bins(args)
@@ -1310,6 +1345,10 @@ def main():
                 "minBinId": args.min_bin_id, "maxBinId": args.max_bin_id, "binRadius": args.bin_radius,
                 "strategyType": args.strategy_type, "slippageBps": args.slippage_bps,
             }
+            if args.net_pnl_stop_pct is not None:
+                add["netPnlStopPct"] = args.net_pnl_stop_pct
+            if args.close_on_full_fill_below:
+                add["closeOnFullFillBelow"] = True
             payload = {
                 "action": "rebalance", "pool": args.pool, "position": args.position, "removeBps": "10000",
                 "rebalance_add": add, "optional_swap": "not_automatic", "submit": bool(args.submit),
