@@ -4,8 +4,8 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
 - Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **2 open** `two_sided_spot_lp`: **F2Bst** FtQMZzgd ~$241 (r24, in-range **2.08%** edge compressing on rally); **6F4r** 3Q1dKEqW ~$276 (r24, in-range ~8.3% edge). ~0.58 SOL; **hype_share** ~33%; **inventory_posture** may be falsified (ret_24h rally) — refresh before full USDC deploy; ~$322 USDC dry powder.
-- Pending: **none**. Last decision: **hold** — dual `position_near_edge`; F2Bst active-at-bin ~0.40/h, lifetime ~2.5h **<6h** elective rebalance defer (rebalance-check 15.9x churn-blocked); 6F4r ~0.33/h companion; claims ~$0.96 batch on next **active_portfolio_review** (cooldown-suppressed).
+- Portfolio: **2 open** `two_sided_spot_lp`: **F2Bst** 8GDfS67 ~$239 (r24, post-upside-OOR recenter); **6F4r** 3Q1dKEqW ~$276 (r24, in-range ~8.3% edge). ~0.58 SOL; **hype_share** ~32%; **inventory_posture** may be falsified (ret_24h rally) — refresh before full USDC deploy; USDC dry powder reduced post-recenter.
+- Pending: **none**. Last decision: **rebalance** — F2Bst FtQMZz formal upside OOR (USDC stack above range); remove+add live -> 8GDfS67; 6F4r hold; claims ~$0.97 batch on next **active_portfolio_review**.
 - **Primary grade:** equity vs hold-HYPE negative; deliberate USDC + two-sided book per posture.
 
 ## Lessons
