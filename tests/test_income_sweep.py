@@ -178,5 +178,33 @@ class IncomeSweepTests(unittest.TestCase):
         self.assertEqual([call for call in runner.calls if "claim_fees" in call[0]], [])
 
 
+    def test_idempotency_state_persisted_before_each_claim_subprocess(self):
+        observed = []
+
+        class StateInspectingRunner(Runner):
+            def __call__(inner, args, **kwargs):
+                if "claim_fees" in args:
+                    position = args[args.index("--position") + 1]
+                    state_file = inner.root / "state/income_sweep_state.json"
+                    stamped = {}
+                    if state_file.exists():
+                        stamped = json.loads(state_file.read_text()).get("last_claimed_ms", {})
+                    observed.append((position, position in stamped))
+                return super().__call__(args, **kwargs)
+
+        runner = StateInspectingRunner()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        root = Path(td.name)
+        (root / "state").mkdir()
+        (root / "config").mkdir()
+        (root / "history").mkdir()
+        (root / "state/open_positions.json").write_text(json.dumps([self.pos("A", 5.0), self.pos("B", 5.0)]))
+        (root / "config/trading_limits.json").write_text(json.dumps({"allow_submit": True}))
+        runner.root = root
+        sweep.sweep(root=root, runner=runner, now_ms=NOW)
+        self.assertEqual(observed, [("A", True), ("B", True)])
+
+
 if __name__ == "__main__":
     unittest.main()

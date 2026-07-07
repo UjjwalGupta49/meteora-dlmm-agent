@@ -20,20 +20,6 @@ DEFAULT_CFG = {"min_claim_usd": 3.0, "min_claim_pct_of_value": 5.0}
 DUST_FLOOR_USD = 0.25
 IDEMPOTENCY_MS = 20 * 60 * 1000
 MIN_SWAP_USD = 1.0
-ACTIVE_STATUSES = {
-    "built",
-    "intent",
-    "intent_prepared",
-    "building",
-    "simulated_ready",
-    "sending",
-    "submitted",
-    "partial",
-    "unknown",
-    "rebalance_remove_intent",
-    "rebalance_remove_confirmed",
-    "rebalance_add_ready",
-}
 
 
 def load_json_required(path: Path, expected_type):
@@ -112,8 +98,10 @@ def is_recently_attempted(position: str, state: dict, now_ms: int) -> bool:
 def pending_blocks_position(position: str, pending_rows) -> bool:
     if not isinstance(pending_rows, list):
         return False
+    # execution.py archives terminal intents out of the pending file, so any
+    # claim_fees row still present for this position is treated as active.
     for row in pending_rows:
-        if not isinstance(row, dict) or row.get("status") not in ACTIVE_STATUSES:
+        if not isinstance(row, dict):
             continue
         if row.get("action") == "claim_fees" and row.get("position") == position:
             return True
@@ -243,6 +231,10 @@ def sweep(root: Path = ROOT, runner=subprocess.run, dry_run: bool = False, now_m
     except RuntimeError as exc:
         return {"ok": False, "reason": str(exc)}
 
+    stop_path = limits.get("emergency_stop_path") or "state/emergency_stop"
+    if (root / stop_path).exists():
+        return {"ok": True, "skipped_reason": "emergency_stop"}
+
     cfg = income_cfg(limits)
     pending_rows = load_json(root / PENDING_PATH, [])
     state = load_json(root / STATE_PATH, {})
@@ -282,6 +274,7 @@ def sweep(root: Path = ROOT, runner=subprocess.run, dry_run: bool = False, now_m
             "--submit",
         ]
         state["last_claimed_ms"][str(row.get("position"))] = now_ms
+        write_json(root / STATE_PATH, state)
         try:
             proc = run_command(runner, args, root, 300)
         except Exception as exc:
@@ -311,7 +304,10 @@ def sweep(root: Path = ROOT, runner=subprocess.run, dry_run: bool = False, now_m
     decimals = None
     for row in successes:
         if row.get("tokenXDecimals") is not None:
-            decimals = int(row.get("tokenXDecimals"))
+            try:
+                decimals = int(row.get("tokenXDecimals"))
+            except Exception:
+                decimals = None
             break
     swap_intent = None
     swapped_usd = 0.0
