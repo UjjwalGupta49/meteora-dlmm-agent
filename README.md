@@ -33,7 +33,7 @@ Learning jobs (research / lab / reflect) use `deploy/hermes/profiles/shared/lear
 - MEMORY.md: compact operational memory.
 - scripts/market_watch.py: live non-LLM collector and wake evaluator. It loads only public watcher env vars from /root/.hermes/.env when run from a plain SSH shell.
 - scripts/trade_decision_gate.py: strict wakeAgent gate output with stale/malformed state checks.
-- scripts/alpha_scoreboard.py: deterministic two-metric scoreboard (`pnl_vs_hold_hype_usd`, owned 24h fee/TVL yield); writes `research/alpha_scoreboard.json`.
+- scripts/alpha_scoreboard.py: deterministic north-star scoreboard (`pnl_vs_hold_hype_usd`, owned/best-available 24h Fee/TVL tables); writes runtime output to `research/alpha_scoreboard.json`.
 - scripts/execution.py: serialized live execution boundary with fail-closed state reads, independent risk checks, durable pre-send signatures, and truthful submission/confirmation reconciliation. Rebalance fully closes the old position, waits for chain resync, then resumes the same parent ID to create a new position; it does not perform an automatic swap. Verification omits --submit.
 - scripts/replay_wake_policy.py: replay evaluator for reflection.
 
