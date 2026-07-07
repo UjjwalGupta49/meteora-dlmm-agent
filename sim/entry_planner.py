@@ -107,7 +107,11 @@ def _width_bins_for(side: str, radius: int) -> int:
     return 2 * radius + 1 if side == 'two_sided' else radius
 
 
-def plan(ticks, usd, radii, bin_step, window_hours=None):
+def parse_shapes(value: str):
+    return [s.strip() for s in value.split(',') if s.strip()]
+
+
+def plan(ticks, usd, radii, bin_step, window_hours=None, shapes=('spot',)):
     usable = _usable_ticks(ticks)
     if len(usable) < MIN_TICKS:
         return {'ok': False, 'reason': 'insufficient_ticks'}
@@ -119,33 +123,36 @@ def plan(ticks, usd, radii, bin_step, window_hours=None):
     span_hours = max((exit_ts - entry_ts) / 3_600_000.0, 0.0)
     velocity_hours = float(window_hours) if window_hours else span_hours
     rows = []
-    for radius in radii:
-        radius = int(radius)
-        for side in SIDES:
-            rng = _range_for(side, entry_price, radius, bin_step)
-            if not rng:
-                continue
-            width_bins = _width_bins_for(side, radius)
-            sim = simulate_position(
-                usable, entry_ts, float(usd), side, rng[0], rng[1],
-                exit_ts_ms=exit_ts, cost_per_op_usd=0.0, width_bins=width_bins,
-            )
-            inventory_delta = sim['exit_value_usd'] - float(usd)
-            net = inventory_delta + sim['fees_usd']
-            active_pct = (sim['hours_in_range'] / sim['hours_total'] * 100.0) if sim['hours_total'] else 0.0
-            fee_model_ticks = sim['fee_model_bin_ticks'] + sim['fee_model_tvl_ticks']
-            rows.append({
-                'side': side,
-                'radius': radius,
-                'width_bins': width_bins,
-                'price_range_pct': round(radius * float(bin_step) / 100.0, 4),
-                'fees_usd': sim['fees_usd'],
-                'inventory_delta_usd': round(inventory_delta, 6),
-                'net_usd': round(net, 6),
-                'active_pct': round(active_pct, 6),
-                'fee_model_coverage_pct': round(sim['fee_model_bin_ticks'] / fee_model_ticks * 100.0, 1) if fee_model_ticks else 0.0,
-                'fee_velocity_usd_per_hour': round(sim['fees_usd'] / velocity_hours, 6) if velocity_hours > 0 else 0.0,
-            })
+    for shape in shapes:
+        for radius in radii:
+            radius = int(radius)
+            for side in SIDES:
+                rng = _range_for(side, entry_price, radius, bin_step)
+                if not rng:
+                    continue
+                width_bins = _width_bins_for(side, radius)
+                sim = simulate_position(
+                    usable, entry_ts, float(usd), side, rng[0], rng[1],
+                    exit_ts_ms=exit_ts, cost_per_op_usd=0.0, width_bins=width_bins,
+                    shape=shape,
+                )
+                inventory_delta = sim['exit_value_usd'] - float(usd)
+                net = inventory_delta + sim['fees_usd']
+                active_pct = (sim['hours_in_range'] / sim['hours_total'] * 100.0) if sim['hours_total'] else 0.0
+                fee_model_ticks = sim['fee_model_bin_ticks'] + sim['fee_model_tvl_ticks']
+                rows.append({
+                    'side': side,
+                    'radius': radius,
+                    'width_bins': width_bins,
+                    'price_range_pct': round(radius * float(bin_step) / 100.0, 4),
+                    'shape': shape,
+                    'fees_usd': sim['fees_usd'],
+                    'inventory_delta_usd': round(inventory_delta, 6),
+                    'net_usd': round(net, 6),
+                    'active_pct': round(active_pct, 6),
+                    'fee_model_coverage_pct': round(sim['fee_model_bin_ticks'] / fee_model_ticks * 100.0, 1) if fee_model_ticks else 0.0,
+                    'fee_velocity_usd_per_hour': round(sim['fees_usd'] / velocity_hours, 6) if velocity_hours > 0 else 0.0,
+                })
     rows.sort(key=lambda r: r['net_usd'], reverse=True)
     return {'ticks': len(usable), 'rows': rows}
 
@@ -179,7 +186,7 @@ def blend_rows(window_rows):
     for window, rows in window_rows.items():
         by_key = {}
         for row in rows:
-            key = (row.get('side'), row.get('price_range_pct'))
+            key = (row.get('side'), row.get('price_range_pct'), row.get('shape', 'spot'))
             if key[0] is None or key[1] is None:
                 continue
             by_key[key] = row
@@ -195,6 +202,7 @@ def blend_rows(window_rows):
             'radius': first['radius'],
             'width_bins': first['width_bins'],
             'price_range_pct': first['price_range_pct'],
+            'shape': first.get('shape', 'spot'),
             'blended_fee_velocity_usd_per_hour': round(
                 sum(r['fee_velocity_usd_per_hour'] for r in joined) / len(joined), 6,
             ),
@@ -209,7 +217,7 @@ def blend_rows(window_rows):
     return out
 
 
-def _shape_fee_velocity(ticks, usd, side, radius, bin_step, window_hours=None):
+def _shape_fee_velocity(ticks, usd, side, radius, bin_step, window_hours=None, shape='spot'):
     usable = _usable_ticks(ticks)
     if len(usable) < MIN_TICKS:
         return 0.0
@@ -226,6 +234,7 @@ def _shape_fee_velocity(ticks, usd, side, radius, bin_step, window_hours=None):
     sim = simulate_position(
         usable, entry_ts, float(usd), side, rng[0], rng[1],
         exit_ts_ms=exit_ts, cost_per_op_usd=0.0, width_bins=_width_bins_for(side, int(radius)),
+        shape=shape,
     )
     return round(sim['fees_usd'] / velocity_hours, 6)
 
@@ -272,10 +281,11 @@ def size_curve_for_rows(rows, rank_key, window_specs, usd_sweep, marginal_hurdle
     curves = {}
     for side, row in _top_rows_by_side(rows, rank_key).items():
         radius = int(row['radius'])
+        liquidity_shape = row.get('shape', 'spot')
         velocities = []
         for usd in usd_sweep:
             per_window = [
-                _shape_fee_velocity(spec['ticks'], usd, side, radius, spec['bin_step'], spec['hours'])
+                _shape_fee_velocity(spec['ticks'], usd, side, radius, spec['bin_step'], spec['hours'], liquidity_shape)
                 for spec in window_specs
             ]
             velocities.append(round(sum(per_window) / len(per_window), 6) if per_window else 0.0)
@@ -301,8 +311,10 @@ def main() -> int:
     ap.add_argument('--range-pcts', default='1.2,2.4,3.6,4.8,6.0')
     ap.add_argument('--usd-sweep')
     ap.add_argument('--marginal-hurdle', type=float, default=0.5)
+    ap.add_argument('--shapes', default='spot')
     ap.add_argument('--features', default='history/features.jsonl')
     args = ap.parse_args()
+    shapes = parse_shapes(args.shapes)
 
     hour_tokens = [h.strip() for h in str(args.hours).split(',') if h.strip()]
     try:
@@ -326,7 +338,7 @@ def main() -> int:
             if args.radii is not None
             else radii_for_range_pcts(parse_range_pcts(args.range_pcts), bin_step)
         )
-        result = plan(ticks, args.usd, radii, bin_step, window_hours=hours)
+        result = plan(ticks, args.usd, radii, bin_step, window_hours=hours, shapes=shapes)
         if result.get('ok') is False:
             print(json.dumps(result, sort_keys=True))
             return 0
@@ -355,7 +367,7 @@ def main() -> int:
         ticks, _, _, bin_step = latest_window(features_path, hours, args.pool)
         if radii is None:
             radii = radii_for_range_pcts(parse_range_pcts(args.range_pcts), bin_step)
-        result = plan(ticks, args.usd, radii, bin_step, window_hours=hours)
+        result = plan(ticks, args.usd, radii, bin_step, window_hours=hours, shapes=shapes)
         windows[label] = result
         window_rows[label] = result.get('rows', [])
         window_specs.append({'ticks': ticks, 'bin_step': bin_step, 'hours': hours})
