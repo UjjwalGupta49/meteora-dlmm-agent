@@ -608,7 +608,9 @@ def token_value_in_pool(pool_row, mint, raw, decimals, base_price):
         raise RuntimeError("noncore_price_unavailable") from exc
     if not math.isfinite(price) or price <= 0:
         raise RuntimeError("noncore_price_unavailable")
-    amount = nonneg_int(raw, "token_amount") / (10 ** int(decimals))
+    if not isinstance(decimals, int) or isinstance(decimals, bool) or decimals < 0:
+        raise RuntimeError("noncore_price_unavailable")
+    amount = nonneg_int(raw, "token_amount") / (10 ** decimals)
     return amount * price
 
 
