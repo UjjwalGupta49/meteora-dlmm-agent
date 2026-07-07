@@ -1,4 +1,5 @@
 0 2 * * 0 cd /root/meteora-agent && python3 scripts/rotate_history.py >> logs/rotate_history.log 2>&1
 30 3 * * 0 cd /root/meteora-agent && python3 scripts/pool_universe_refresh.py >> logs/pool_universe_refresh.log 2>&1
 0 4 * * 0 cd /root/meteora-agent && python3 scripts/pair_scan.py >> logs/pair_scan.log 2>&1
+0 9 * * 0 cd /root/meteora-agent && python3 scripts/alpha_scoreboard.py --push-weekly >> logs/alpha_scoreboard_weekly.log 2>&1
 0 3 * * * find /root/.hermes -maxdepth 1 -name "auth.json.bak.*" -mmin +1440 -exec mv {} /root/.hermes/auth-backups/ \; ; find /root/.hermes/auth-backups -type f -mtime +14 -delete
