@@ -159,6 +159,42 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Research note (2026-07-04, Q2):** [hypothesis] When `volatility_regime_now.regime` is volatile and 5m/1h return signs disagree, chop context favors a **BidAsk** trial over another Spot stack if exposure is already Spot-heavy (n=0 BidAsk, n=5 two_sided_spot open, as_of=2026-07-04, src=research/questions.md#Q2). Advisory only.
 
+## midcap_quote_ladder_lp
+
+**Status:** candidate strategy (added 2026-07-08 from the mid-cap expansion; 0 graded trials — exploration budget applies).
+
+**Objective:** Earn fee income from the discovery-to-dilution window of scanner-qualified non-core pools: volume arrives before TVL, so fee/TVL is temporarily high; small capital fits without diluting it.
+
+**Thesis:** A single-sided USDC ladder below price in an oscillating, organically-traded mid-cap pool collects fees on every dip-and-bounce without holding the token up front. The bet is churn-without-collapse, not direction. The pool is rented, not married: when fee/TVL decays to the exit bar (crowding or volume death), the position closes and capital rotates.
+
+**Entry**
+- Only pools present in `research/midcap_watchlist.json` `qualified` (scanner funnel: organic-flow screen, token-safety gate, multi-window-minimum fee/TVL projection at or above the entry bar, wash/routability checks). The executor re-runs the token-safety gate at execution time — scanner approval alone is not authority.
+- Side: one-sided USDC (Y) strictly below the active bin, StrategyType `BidAskBalanced`. Width wide enough that ordinary drift never forces a touch; the sim ranks candidate widths/shapes with `--shapes`.
+- Size: exploration budget (reduced size, ~25% cap across all sub-3-trial strategies); total non-core exposure respects `max_noncore_allocation_pct`.
+- Register deterministic legs at entry: `--net-pnl-stop-pct -10` and `--close-on-full-fill-below`; prediction from the sim row as usual.
+
+**Exit / management**
+- Fee decay: held pool `below_exit_bar` true on two consecutive scans mandates a close/rotate decision citing the scan.
+- Price legs enforce without LLM involvement: net PnL at or below the stop, or fully-converted-below-range (dwell-confirmed), closes the position.
+- Claims are batched and swept to USDC by the income sweep — never micro-claimed by the trader.
+- No averaging down, no re-centering into a falling market; re-entry only as a fresh decision through the full screen.
+
+**Outcome evidence:** none yet — grade each position on net USD PnL (fees + inventory delta − costs) per day of life, versus the income bar, NOT versus hold-HYPE (this is the fee desk, denominated in USDC).
+
+## Shape selection (StrategyType) by regime evidence
+
+The executor supports `SpotBalanced`, `BidAskBalanced`, `CurveBalanced`; the sim ranks shapes via `--shapes spot,bid_ask,curve`. The StrategyType passed to the executor must match the shape the decision cites.
+
+| Regime evidence | Shape | Why |
+|---|---|---|
+| `structure_regime_now.suits_two_sided` (chop) | `SpotBalanced`, wide | even coverage of oscillation, fewest touches |
+| tight confirmed range, high confidence | `CurveBalanced` | max fee density at center; highest OOR risk — rare use |
+| uncertain / expecting weakness / mid-cap entry | `BidAskBalanced`, one-sided USDC below | paid resting bids, zero token exposure until filled |
+| uptrend with inventory to distribute | `BidAskBalanced`, one-sided HYPE above | the ask ladder (see one_sided_hype_ask_lp) |
+| post-spike volatility decay | `BidAskBalanced`, two-sided wide | edge-weighted liquidity captures whipsaw |
+
+Shape claims are graded like width claims: sim-derived prediction at entry, realized fee velocity at review. A shape the ledger has never tried carries exploration value only inside the budget.
+
 ## How to discover a new strategy (the discovery loop)
 
 1. **Observe:** read `research/market_trends.json` (price/fee/vol/volume trends, fee timing, regime), `research/strategy_scorecard.json` (what our capital actually earned), and the ledger. Anomalies and coverage gaps are strategy seeds.
