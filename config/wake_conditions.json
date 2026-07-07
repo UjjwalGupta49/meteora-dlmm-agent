@@ -25,8 +25,10 @@
     "inventory_below_band"
   ],
   "entry_opportunity_horizon_hours": 6,
+  "entry_opportunity_lifetime_hours": 21,
   "entry_opportunity_margin_bear": 2.5,
   "entry_opportunity_margin_neutral": 1.5,
+  "entry_opportunity_min_lifetime_edge_usd": 0.88,
   "entry_opportunity_min_usd": 25,
   "entry_opportunity_reference_range_pct": 1.2,
   "fee_velocity_growth_ratio": 5.0,
