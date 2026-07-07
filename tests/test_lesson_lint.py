@@ -111,7 +111,8 @@ class LessonLintTests(unittest.TestCase):
         })
 
     def test_main_writes_report_and_compact_summary(self):
-        (ll.ROOT / "MEMORY.md").write_text(memory_with("Lessons", valid_line("hypothesis", n=1)))
+        future_review = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+        (ll.ROOT / "MEMORY.md").write_text(memory_with("Lessons", valid_line("hypothesis", n=1, review=future_review)))
         argv = ["lesson_lint.py", "--print-summary"]
         out = io.StringIO()
         with patch.object(sys, "argv", argv), redirect_stdout(out):
