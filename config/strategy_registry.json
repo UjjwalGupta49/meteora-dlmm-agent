@@ -360,13 +360,17 @@
     {
       "behavior": [
         "enter_only_when_trend_regime_now_is_up_and_gates_clean",
+        "skip_strong_breakout_momentum_even_in_up_regime_and_hold_hype_instead",
         "deposit_one_sided_hype_only_in_bins_strictly_above_active_bin",
+        "cap_deposit_at_40pct_of_wallet_hype_inventory",
+        "first_cohort_reduced_size_within_exploration_budget",
+        "require_fresh_journaled_thesis_before_rearming_after_fill",
         "record_strategy_id_side_radius_min_max_bins_and_invalidation_in_decision_log"
       ],
       "display_name": "One-sided HYPE ask LP (uptrend)",
       "enabled": true,
       "entry_lens": "uptrend_regime_hype_above_price_when_gates_clean",
-      "exit_learning_policy": "Invalidation: price below the owned-liquidity range leaves the position 100% un-earning HYPE below price; economically OOR > 2h triggers close/rebalance review. Grade against holding HYPE, not market-neutral LP.",
+      "exit_learning_policy": "Invalidation: price below the owned-liquidity range leaves the position 100% un-earning HYPE below price; economically OOR > 2h triggers close/rebalance review. Grade every position against holding HYPE (`pnl_vs_hold_at_entry_usd`), not market-neutral LP. After a fill, do not re-arm higher without a fresh journaled thesis.",
       "id": "one_sided_hype_ask_lp",
       "negative_evidence": [
         "emergency stop present",
@@ -376,7 +380,8 @@
         "SOL reserve would fall below 0.25",
         "executor simulation/build failure",
         "trend_regime_now is down or flat",
-        "uptrend evidence depends on missing 6h or 24h market_trends horizons"
+        "uptrend evidence depends on missing 6h or 24h market_trends horizons",
+        "strong breakout momentum in up regime (high structure_regime_now.trend_efficiency — hold HYPE instead)"
       ],
       "objective": "Keep HYPE beta in an uptrend while laddering sells into strength through DLMM bins above the active price and earning fees on the way up.",
       "thesis": "Depositing HYPE only in bins above the active bin keeps full token exposure until price rallies into the range, then gradually sells HYPE into strength while earning fees. This shape exists to beat holding HYPE in an uptrend, not to be market-neutral.",
@@ -407,7 +412,7 @@
       "sizing": {
         "default_max_usd": 250,
         "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-        "note": "Full per-position cap allowed; the strategy is directional by shape, not by oversizing."
+        "note": "First cohort is reduced-size inside the ~25% exploration budget; cap deposit at <=40% of wallet HYPE inventory. The strategy is directional by shape, not by oversizing."
       },
       "source": "operator_discovery_upgrade_20260704"
     },
