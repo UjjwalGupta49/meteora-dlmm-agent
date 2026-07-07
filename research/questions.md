@@ -15,13 +15,19 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 ## OPEN
 
 - Q2: Does Bid-Ask shape out-earn Spot per dollar on ANCx in chop? — needs ≥1 graded bid_ask_volatility_lp position — entry lens already defined in the card.
-- Q4: What bin radius maximized fee yield per dollar-day historically? — needs ≥3 distinct graded widths in the ledger — join bin_width × fee_yield then rank.
 - Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? — lab must score `cand_pool_fee_hi_cex_vol_low` forward-lift and report.
 - Q7: Does `one_sided_hype_ask_lp` beat holding HYPE through an up-regime? (grade first trial positions on `pnl_vs_hold_at_entry_usd`, not fees.)
-- Q9: Does Jupiter route share predict our realized position fee velocity better than per-dollar fee APR? (join `derived.jupiter.route_share` history against ledger position_fee_velocity per venue once non-ANCx positions grade; predicate-testable.)
 - Q10: Does two-sided Spot underperform hold-HYPE in bull posture because it sells too much beta, and should one_sided_hype_ask_lp get the next clean up-regime trial instead of another neutral Spot add?
+- Q11: Does F2Bst active-bin depth below ~$200 at entry predict faster econ-OOR or negative hold-relative PnL despite high route share and fee yield? (new from Q9/Q4: current F2Bst open leg is OOR while 6F4r leg remains active.)
 
 ## ANSWERED
+
+### Q9 (2026-07-07, meteoraresearch)
+**Source:** `history/market_snapshots.jsonl` joined to `history/position_ledger.jsonl` at each position `first_seen_ms` (30 route-known two-sided rows after route-share logging began).
+
+**Finding:** Jupiter route share is a weak-but-better predictor of realized fee yield than entry fee-per-dollar APR in the current sample: corr(route_share, `fee_yield_pct_per_day`) ≈ **+0.24** (n=30) versus corr(entry `fee_per_dollar_per_hour`, fee yield) ≈ **+0.05**. Top-route positions averaged **~2.05%/day** fee yield versus **~1.70%/day** when not top route, but top-route PnL vs hold was not better (≈-$0.00 vs +$0.18), so route share is fee-flow context, not deployment authority. Pool means reinforce Q8/Q4: **F2Bst** route share/top-route frequency and fee yield are high (~0.50 share, ~2.12%/day) but depth/OOR/hold-relative risk remains; **6F4r** has lower average route share (~0.31) with stronger depth and still high yield (~1.89%/day); **ANCx** had low route share and lower fee yield in route-known rows.
+
+**Action:** Appended research-only proposal/recommendation: prefer route share as a venue-monitor feature alongside active-bin depth, not as a standalone add signal. New Q11 tracks whether F2Bst depth <~$200 explains the route-share/fee-yield vs PnL gap.
 
 ### Q1 (2026-07-03, meteoraresearch)
 **Source:** `research/market_trends.json` fee_timing over 2437 snapshots (~201h span).
@@ -65,11 +71,11 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 
 **Action:** Proposal to log `funding_rate` and `open_interest` into watcher packet for predicate/replay; no strategy gate from funding yet. (proposed twice, unimplemented — escalate per lifecycle rules)
 
-### Q4 (2026-07-04, meteoraresearch, partial)
-**Source:** `history/position_ledger.jsonl` (closed rows with `fee_yield_pct_per_day`).
+### Q4 (2026-07-07, meteoraresearch)
+**Source:** `history/position_ledger.jsonl` closed rows with `fee_yield_pct_per_day`, grouped by `bin_width`, plus `research/strategy_scorecard.json` and `research/market_trends.json`.
 
-**Finding:** **All graded rows use bin_width=61** (41-bin span on ANCx/6F4r book). Closed fee yields range ~0.01–1.9%/day at same width — **width is not yet a discriminant** in our data; better earners correlate with **active_time_pct** (e.g. 70%+ → ~1.1–1.2%/day) vs **0% active** momentum failures. Volatile regime now suggests radius candidates **22/28/34** per `market_trends` — **untested widths** still have learning value.
+**Finding:** Q4 is now answerable because the ledger has ≥3 distinct graded widths. Closed width ranking by average fee yield/day: **25 bins** n=5 avg ~2.06%/day, median ~2.22%, avg active ~96.7%, avg `pnl_vs_hold_at_entry_usd` +$0.09; **49 bins** n=16 avg ~1.78%/day, median ~1.87%, avg active ~93.9%, avg `pnl_vs_hold_at_entry_usd` -$0.27; **13 bins** n=1 avg ~1.67%/day but `pnl_vs_hold` -$0.36 and n too small; **61 bins** n=21 avg ~0.89%/day with low avg active time ~59.1%; **37/41 bins** on ANCx averaged ~0.70%/~0.50%/day. Pool interaction matters: 6F4r width=25 n=4 averaged ~2.40%/day with positive avg `pnl_vs_hold`, while F2Bst width=49 n=12 averaged ~2.12%/day but slightly negative avg `pnl_vs_hold`, reinforcing the depth/IL caveat.
 
-**Action:** Require `bin_radius` + `strategy_id` on every decision log; reflection joins width to scorecard when n≥3 distinct widths exist.
+**Action:** Appended a research-only strategy proposal: do not treat width=61 as default; prefer volatility-derived and pool-depth-aware widths for future two-sided/chop trials, with 6F4r width~25 as the best observed fee-yield cohort and F2Bst width~49 as high-fee but depth/IL-sensitive.
 
 **Addendum (2026-07-04, memory cleanup):** The prior Q6 conclusion favoring ANCx for new exposure is historical context only. Operational venue choice is downgraded to a tiered **[hypothesis]** in `MEMORY.md` (ANCx venue skew) pending graded non-ANCx trials.

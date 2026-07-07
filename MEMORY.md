@@ -4,9 +4,9 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
 - Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **2 open** `two_sided_spot_lp`: **F2Bst** 8GDfS67 ~$239 (r24, post-upside-OOR recenter); **6F4r** 3Q1dKEqW ~$276 (r24, in-range ~8.3% edge). ~0.58 SOL; **hype_share** ~32%; **inventory_posture** may be falsified (ret_24h rally) — refresh before full USDC deploy; USDC dry powder reduced post-recenter.
-- Pending: **none**. Last decision: **rebalance** — F2Bst FtQMZz formal upside OOR (USDC stack above range); remove+add live -> 8GDfS67; 6F4r hold; claims ~$0.97 batch on next **active_portfolio_review**.
-- **Primary grade:** equity vs hold-HYPE negative; deliberate USDC + two-sided book per posture.
+- Portfolio: **2 open** `two_sided_spot_lp`: **F2Bst** FSeTsxP2 ~$234 (**downside OOR**, HYPE-only); **6F4r** 38JMUoam ~$273 (in-range **lower edge 0%**, ~0.78/h). ~0.58 SOL; **hype_share** ~42% / USDC ~$696.
+- Pending: **rebalance** FSeTsxP2 remove **unknown** (manual_review; sig not_found — blocks F2Bst rebalance/claim; 6F4r ops OK). Last decision: **claim_fees** 6F4r on **active_portfolio_review**; hold book (no 6F4r rebalance while active earning; no duplicate add; F2Bst claim blocked).
+- **Primary grade:** equity vs hold-HYPE negative (~-$62); deliberate USDC dry powder + two-sided on best_per_dollar pools per posture.
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18
@@ -36,6 +36,7 @@
 - Expired `inventory_posture` requires restore or fresh journal — stale USDC-in-LP thesis does not auto-renew.
 - Watcher `entry_opportunity` can fire when `position_sizer` fixed_cost_check still returns 0 — journal no_action with sizer trace.
 - Rapid rally after downside-OOR recenter can flip to upside-OOR USDC stack within minutes — cooldown-exempt OOR rebalance required (HrSNL pattern 2026-07-07).
+- Rebalance remove `not_found` leaves position on-chain — hold/manage other legs; no duplicate remove until pending expires_dropped or manual clear.
 
 ## Recent wake-policy changes
 - 2026-07-06 reflection: replay 3312 snapshots — wake_frequency **15.88%** (526 wakes); `fee_velocity_growth_ratio` **3.25** candidate **+85 wakes** (+2.46pp) — reject. Evidence gate met (9 new hit/miss grades) but change worsens noise. trading_limits untouched.
