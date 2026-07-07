@@ -632,6 +632,34 @@ def check_position_equity_share(policy, packet_derived, exposure_usd):
         raise RuntimeError("position_equity_share_exceeded")
 
 
+def check_noncore_allocation(policy, packet_derived, open_positions, allowed_values, exposure_usd):
+    """Cap TOTAL exposure in non-core pools (tokenX outside allowed_mints). Fail closed."""
+    if "max_noncore_allocation_pct" not in policy:
+        return
+    try:
+        wallet = packet_derived.get("wallet") or {}
+        usdc = wallet.get("usdc_balance")
+        base_bal = wallet.get("base_balance", wallet.get("hype_balance"))
+        price = packet_derived.get("base_price_usd") or packet_derived.get("hype_price_usd") or packet_derived.get("sol_price_usd")
+        positions = packet_derived.get("positions")
+        if usdc is None or base_bal is None or price is None or not isinstance(positions, list):
+            raise ValueError("missing_equity_input")
+        price = float(price)
+        if price <= 0:
+            raise ValueError("missing_equity_input")
+        equity = float(usdc) + float(base_bal) * price + sum(float(row.get("value_usd") or 0) for row in positions)
+        noncore = sum(
+            float(row.get("value_usd") or 0)
+            for row in open_positions
+            if row.get("tokenXMint") and row.get("tokenXMint") not in allowed_values
+        )
+    except Exception as exc:
+        raise RuntimeError("equity_unavailable_for_noncore_cap") from exc
+    cap = float(policy["max_noncore_allocation_pct"])
+    if noncore + exposure_usd > cap / 100 * equity:
+        raise RuntimeError("noncore_allocation_exceeded")
+
+
 def check_duplicate_shape(policy, open_positions, pool, side, width_bins):
     tol = float(policy.get("duplicate_width_tolerance_pct", 20))
     if tol <= 0:
@@ -1211,6 +1239,20 @@ def main():
             check_position_equity_share(policy, (packet().get("derived") or {}), exposure)
             check_duplicate_shape(policy, open_positions, args.pool, side, width)
             pool = pool_by_addr(args.pool)
+            token_safety_hash = None
+            allowed_mints = (policy.get("universe") or {}).get("allowed_mints") or {}
+            allowed_values = set(allowed_mints.values()) if isinstance(allowed_mints, dict) else set()
+            token_x_mint = pool["tokenX"]["mint"]
+            if token_x_mint not in allowed_values and token_x_mint != QUOTE:
+                try:
+                    from scripts import token_safety
+                except ImportError:
+                    import token_safety
+                verdict = token_safety.evaluate_token(token_x_mint)
+                if not verdict["passed"]:
+                    raise RuntimeError(f"token_safety_gate_failed:{','.join(verdict['reasons'][:3])}")
+                token_safety_hash = verdict["report_hash"]
+                check_noncore_allocation(policy, (packet().get("derived") or {}), open_positions, allowed_values, exposure)
             wallet_balance_check(total_x, pool["tokenX"]["mint"])
             wallet_balance_check(total_y, pool["tokenY"]["mint"])
             payload = {
@@ -1222,6 +1264,8 @@ def main():
                 "invalidationTrigger": (args.invalidation_trigger or "").strip() or None,
                 "pendingPath": str(ROOT / "state/pending_transactions.json"),
             }
+            if token_safety_hash:
+                payload["tokenSafetyReportHash"] = token_safety_hash
             if attribution_note:
                 payload["attributionWarning"] = attribution_note["attribution_warning"]
             intent_id = make_intent("enter", payload, args.submit)
