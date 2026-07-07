@@ -2,14 +2,24 @@
 
 Simple live-gated Hermes architecture for Meteora DLMM HYPE/USDC LP management.
 
-Status: implemented and awaiting user review. Exactly three cron jobs exist and are paused. Gateway remains off. Live submission is enabled in config/trading_limits.json, but every fund-moving executor call still requires explicit --submit; verification commands must omit --submit.
+Status: five-profile live fleet on the VM. Live submission is enabled in config/trading_limits.json, but every fund-moving executor call still requires explicit --submit; verification commands must omit --submit.
 
-## Jobs
-- meteora-market-watch: script-only, cron */5 * * * *. Collects live Meteora/Jupiter/Binance/RPC/wallet public state, syncs state/open_positions.json from chain only after complete owner-position reads, writes state/latest_market_packet.json, appends history/market_snapshots.jsonl, and writes state/latest_wake_evaluation.json.
-- meteora-trade-decision: gated LLM, cron 1-59/5 * * * *. False gate final line is {"wakeAgent": false}; true gate injects compact context. Performs post-close review itself when close is observed.
-- meteora-reflection: LLM, cron 0 */12 * * *. Reviews trade outcomes and missed opportunities across all snapshots, then replay-tests any wake-condition changes before atomic activation.
+## Profiles and jobs
+
+Five Hermes profiles under `/root/.hermes/profiles/`:
+
+- **meteoratrader**: watcher cron `*/5 * * * *` plus gated LLM trade decisions (`1-59/5 * * * *`). The only profile with live submit authority. Performs post-close review when a close is observed.
+- **meteorareflect**: reflection LLM, cron `0 */12 * * *`. Reviews trade outcomes and missed opportunities, replay-tests wake-policy changes before activation.
+- **meteoraresearch**: research scout (6h) and market posture (8h). Non-trading discovery and standing regime view.
+- **meteoralab**: feature lab cron. Runs `scripts/feature_lab.py` and writes experiment output under `research/experiments/`.
+- **meteoraeval**: dormant eval sandbox.
+
+Profile-local wrappers live in `deploy/hermes/profiles/` and must be copied to the VM after changes; repo edits alone do not affect live crons.
+
+Script-only market watch (inside meteoratrader): collects live Meteora/Jupiter/Binance/RPC/wallet public state, syncs `state/open_positions.json` from chain, writes `state/latest_market_packet.json`, appends `history/market_snapshots.jsonl`, and writes `state/latest_wake_evaluation.json`.
 
 ## Important files
+
 - .hermes.md: project constitution and non-editable invariants.
 - config/trading_limits.json: user-owned hard limits; reflection may not weaken it.
 - config/wake_conditions.json: editable wake thresholds.
@@ -17,13 +27,16 @@ Status: implemented and awaiting user review. Exactly three cron jobs exist and 
 - MEMORY.md: compact operational memory.
 - scripts/market_watch.py: live non-LLM collector and wake evaluator. It loads only public watcher env vars from /root/.hermes/.env when run from a plain SSH shell.
 - scripts/trade_decision_gate.py: strict wakeAgent gate output with stale/malformed state checks.
+- scripts/alpha_scoreboard.py: deterministic two-metric scoreboard (`pnl_vs_hold_hype_usd`, owned 24h fee/TVL yield); writes `research/alpha_scoreboard.json`.
 - scripts/execution.py: serialized live execution boundary with fail-closed state reads, independent risk checks, durable pre-send signatures, and truthful submission/confirmation reconciliation. Rebalance fully closes the old position, waits for chain resync, then resumes the same parent ID to create a new position; it does not perform an automatic swap. Verification omits --submit.
 - scripts/replay_wake_policy.py: replay evaluator for reflection.
 
 ## Manual verification commands from plain SSH
+
 ```bash
 env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin python3 scripts/market_watch.py --once --print-summary
 python3 scripts/trade_decision_gate.py
+python3 scripts/alpha_scoreboard.py --print-summary
 python3 scripts/replay_wake_policy.py --history history/market_snapshots.jsonl
 npm test
 python3 scripts/execution.py no_action
