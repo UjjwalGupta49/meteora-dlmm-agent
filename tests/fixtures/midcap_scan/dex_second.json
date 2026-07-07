@@ -1,0 +1,40 @@
+{
+  "pairs": [
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "SecondMint111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_second_pass",
+      "volume": {"h24": 4000000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "SecondMint111111111111111111111111111111"},
+      "quoteToken": {"address": "So11111111111111111111111111111111111111112"},
+      "pairAddress": "pool_hot_weak_12h",
+      "volume": {"h24": 2400000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "SecondMint111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_fees_low",
+      "volume": {"h24": 800000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "SecondMint111111111111111111111111111111"},
+      "quoteToken": {"address": "OtherQuote111111111111111111111111111111"},
+      "pairAddress": "pool_wrong_quote",
+      "volume": {"h24": 9000000}
+    }
+  ]
+}

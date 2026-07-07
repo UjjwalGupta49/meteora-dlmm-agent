@@ -24,16 +24,18 @@ RECOMMENDATIONS_PATH = ROOT / "research" / "trade_recommendations.jsonl"
 
 TOP_TRADED_URL = "https://lite-api.jup.ag/tokens/v2/toptraded/24h"
 TOP_ORGANIC_URL = "https://lite-api.jup.ag/tokens/v2/toporganicscore/24h"
-METEORA_POOLS_URL = "https://dlmm-api.meteora.ag/pair/all_with_pagination"
+DEXSCREENER_TOKEN_URL = "https://api.dexscreener.com/latest/dex/tokens/"
+METEORA_POOL_URL = "https://dlmm.datapi.meteora.ag/pools/"
 JUP_QUOTE_URL = "https://lite-api.jup.ag/swap/v1/quote"
 USER_AGENT = "meteora-agent/1.0"
 
 SOL_MINT = "So11111111111111111111111111111111111111112"
-DEFAULT_MIN_AGE_HOURS = 12
-DEFAULT_MIN_MCAP_USD = 1_000_000
+# Keep these in sync with scripts.token_safety defaults; stage2 lets that gate
+# load user-owned trading_limits by passing config=None.
+DEFAULT_MIN_AGE_HOURS = 48
+DEFAULT_MIN_MCAP_USD = 10_000_000
 USDC_DECIMALS = 6
-METEORA_PAGE_LIMIT = 100
-METEORA_MAX_PAGES = 200
+DEXSCREENER_MAX_POOLS_PER_TOKEN = 6
 QUOTE_SLIPPAGE_BPS = 50
 RECOMMENDATION_TTL_MS = 6 * 60 * 60 * 1000
 JSONL_TAIL_LIMIT = 500
@@ -41,11 +43,12 @@ REJECT_SAMPLE_LIMIT = 20
 STDOUT_ERROR_LIMIT = 240
 NOTE = "Research output. Entries flow through executor gates + token_safety at execution."
 WINDOW_HOURS = {
-    "min_30": 0.5,
-    "hour_1": 1.0,
-    "hour_4": 4.0,
-    "hour_12": 12.0,
-    "hour_24": 24.0,
+    "30m": 0.5,
+    "1h": 1.0,
+    "2h": 2.0,
+    "4h": 4.0,
+    "12h": 12.0,
+    "24h": 24.0,
 }
 
 
@@ -223,6 +226,9 @@ def stage1_flow(tokens, config):
         if traders < min_traders:
             reject(rejects, mint, "flow", "low_traders")
             passed = False
+        if "priceChange" not in stats or stats.get("priceChange") is None:
+            reject(rejects, mint, "flow", "missing_price_change")
+            passed = False
         if abs(price_change) > max_change:
             reject(rejects, mint, "flow", "price_change")
             passed = False
@@ -269,40 +275,30 @@ class PoolScanStats:
     def __init__(self):
         self.max_intermediate_len = 0
         self.pages = 0
+        self.tokens = 0
+        self.pools = 0
 
     def record(self, kept_count):
-        self.pages += 1
+        self.tokens += 1
+        self.pages = self.tokens
         self.max_intermediate_len = max(self.max_intermediate_len, kept_count)
+        self.pools += kept_count
 
 
-def meteora_page_url(page):
-    return METEORA_POOLS_URL + "?" + urlencode({"page": page, "limit": METEORA_PAGE_LIMIT})
+def dexscreener_token_url(mint):
+    return DEXSCREENER_TOKEN_URL + quote(mint, safe="")
 
 
-def default_pool_fetcher(page):
-    return http_json(meteora_page_url(page))
+def meteora_pool_url(address):
+    return METEORA_POOL_URL + quote(address, safe="")
 
 
-def page_rows_and_more(data, page):
-    if isinstance(data, list):
-        return data, bool(data)
-    if not isinstance(data, dict):
-        return [], False
-    rows = data.get("data") or data.get("pairs") or data.get("pools") or []
-    pagination = data.get("pagination") or {}
-    if "has_next_page" in data:
-        more = bool(data.get("has_next_page"))
-    elif "hasMore" in data:
-        more = bool(data.get("hasMore"))
-    elif "has_next_page" in pagination:
-        more = bool(pagination.get("has_next_page"))
-    elif "total_pages" in pagination:
-        more = page < integer(pagination.get("total_pages"))
-    elif "totalPages" in data:
-        more = page < integer(data.get("totalPages"))
-    else:
-        more = bool(rows)
-    return rows if isinstance(rows, list) else [], more
+def default_token_pools_fetcher(mint):
+    return http_json(dexscreener_token_url(mint))
+
+
+def default_pool_fetcher(address):
+    return http_json(meteora_pool_url(address))
 
 
 def pool_address(pool):
@@ -310,26 +306,52 @@ def pool_address(pool):
 
 
 def pool_hidden(pool):
-    return any(bool(pool.get(key)) for key in ("blacklisted", "hidden", "is_blacklisted", "is_hidden"))
+    return bool(pool.get("is_blacklisted"))
 
 
-def pool_token_mint(pool, candidate_mints, allowed_quote_mints):
-    x, y = pool.get("mint_x"), pool.get("mint_y")
-    if x in candidate_mints and y in allowed_quote_mints:
-        return x
-    if y in candidate_mints and x in allowed_quote_mints:
-        return y
-    return None
+def token_address(pool, side):
+    token = pool.get(side) or {}
+    return token.get("address") if isinstance(token, dict) else None
+
+
+def dexscreener_pool_address(row):
+    addr = row.get("pairAddress")
+    return addr if isinstance(addr, str) and addr else None
+
+
+def dexscreener_volume_h24(row):
+    return number((row.get("volume") or {}).get("h24"))
+
+
+def dexscreener_dlmm_quote_pool(row, mint, allowed_quote_mints):
+    if row.get("chainId") != "solana" or row.get("dexId") != "meteora":
+        return False
+    if "DLMM" not in (row.get("labels") or []):
+        return False
+    base = (row.get("baseToken") or {}).get("address")
+    quote_mint = (row.get("quoteToken") or {}).get("address")
+    return base == mint and quote_mint in allowed_quote_mints and dexscreener_pool_address(row) is not None
+
+
+def dexscreener_pairs(data):
+    if not isinstance(data, dict):
+        return []
+    pairs = data.get("pairs") or []
+    return pairs if isinstance(pairs, list) else []
+
+
+def discover_token_pool_addresses(data, mint, allowed_quote_mints):
+    rows = [row for row in dexscreener_pairs(data) if isinstance(row, dict) and dexscreener_dlmm_quote_pool(row, mint, allowed_quote_mints)]
+    rows.sort(key=dexscreener_volume_h24, reverse=True)
+    return [dexscreener_pool_address(row) for row in rows[:DEXSCREENER_MAX_POOLS_PER_TOKEN]]
 
 
 def extract_pool_fee_windows(pool):
     fees_obj = pool.get("fees") if isinstance(pool.get("fees"), dict) else {}
     values, projections = {}, {}
-    liquidity = number(pool.get("liquidity"))
+    liquidity = number(pool.get("tvl"))
     for name, hours in WINDOW_HOURS.items():
         value = fees_obj.get(name)
-        if value is None:
-            value = pool.get("fees_" + name)
         if value is None:
             continue
         fee_value = number(value, None)
@@ -338,11 +360,6 @@ def extract_pool_fee_windows(pool):
         values[name] = fee_value
         projections[name] = fee_value / liquidity * (24.0 / hours) * 100.0
     windows_partial = len(values) != len(WINDOW_HOURS)
-    if not projections and pool.get("fees_24h") is not None and liquidity > 0:
-        fee_value = number(pool.get("fees_24h"))
-        values["hour_24"] = fee_value
-        projections["hour_24"] = fee_value / liquidity * 100.0
-        windows_partial = True
     return values, projections, windows_partial
 
 
@@ -351,7 +368,7 @@ def pool_projection(pool):
     if not projections:
         return None
     projected = min(projections.values())
-    acceleration = projections.get("hour_1") is not None and projections.get("hour_24") is not None and projections["hour_1"] >= projections["hour_24"]
+    acceleration = projections.get("1h") is not None and projections.get("24h") is not None and projections["1h"] >= projections["24h"]
     return projected, acceleration, windows_partial
 
 
@@ -361,16 +378,19 @@ def build_pool_candidate(token, pool, config):
         return None
     projected, acceleration, windows_partial = projection
     mint = token_id(token)
+    pool_config = pool.get("pool_config") or {}
+    fees = pool.get("fees") or {}
+    volume = pool.get("volume") or {}
     return {
         "mint": mint,
         "symbol": token_symbol(token),
         "mcap": token_mcap(token),
         "pool": pool_address(pool),
-        "bin_step": integer(pool.get("bin_step")),
-        "base_fee_pct": number(pool.get("base_fee_percentage")),
-        "tvl_usd": number(pool.get("liquidity")),
-        "fees_24h": number(pool.get("fees_24h")),
-        "trade_volume_24h": number(pool.get("trade_volume_24h")),
+        "bin_step": integer(pool_config.get("bin_step")),
+        "base_fee_pct": number(pool_config.get("base_fee_pct")),
+        "tvl_usd": number(pool.get("tvl")),
+        "fees_24h": number(fees.get("24h")),
+        "trade_volume_24h": number(volume.get("24h")),
         "projected_fee_tvl_pct_day": projected,
         "acceleration": acceleration,
         "price_impact_bps": None,
@@ -383,15 +403,17 @@ def pool_rejection_reason(pool, config):
     tvl_lo, tvl_hi = [number(v) for v in config.get("pool_tvl_band_usd", [0, 0])]
     bin_lo, bin_hi = [number(v) for v in config.get("bin_step_band", [0, 0])]
     fee_lo, fee_hi = [number(v) for v in config.get("base_fee_band_pct", [0, 0])]
+    pool_config = pool.get("pool_config") or {}
+    fees = pool.get("fees") or {}
     if pool_hidden(pool):
         return "hidden_or_blacklisted"
-    if not (tvl_lo <= number(pool.get("liquidity")) <= tvl_hi):
+    if not (tvl_lo <= number(pool.get("tvl")) <= tvl_hi):
         return "pool_tvl"
-    if not (bin_lo <= integer(pool.get("bin_step")) <= bin_hi):
+    if not (bin_lo <= integer(pool_config.get("bin_step")) <= bin_hi):
         return "bin_step"
-    if not (fee_lo <= number(pool.get("base_fee_percentage")) <= fee_hi):
+    if not (fee_lo <= number(pool_config.get("base_fee_pct")) <= fee_hi):
         return "base_fee"
-    if number(pool.get("fees_24h")) < number(config.get("min_pool_fees_24h_usd")):
+    if number(fees.get("24h")) < number(config.get("min_pool_fees_24h_usd")):
         return "low_pool_fees"
     projection = pool_projection(pool)
     if projection is None or projection[0] < number(config.get("min_projected_fee_tvl_pct_day")):
@@ -399,24 +421,33 @@ def pool_rejection_reason(pool, config):
     return None
 
 
-def stage3_pools(tokens, config, limits, page_fetcher=None, stats=None):
-    page_fetcher = page_fetcher or default_pool_fetcher
+def stage3_pools(tokens, config, limits, token_pools_fetcher=None, pool_fetcher=None, stats=None):
+    token_pools_fetcher = token_pools_fetcher or default_token_pools_fetcher
+    pool_fetcher = pool_fetcher or default_pool_fetcher
     stats = stats or PoolScanStats()
-    tokens_by_mint = {token_id(token): token for token in tokens}
-    candidate_mints = set(tokens_by_mint)
     allowed_quote_mints = quote_mints(limits)
     best, rejects, seen_reject = {}, [], set()
-    for page in range(1, METEORA_MAX_PAGES + 1):
-        rows, more = page_rows_and_more(page_fetcher(page), page)
-        kept = []
-        for pool in rows:
-            if not isinstance(pool, dict):
+    for token in tokens:
+        mint = token_id(token)
+        try:
+            addresses = discover_token_pool_addresses(token_pools_fetcher(mint), mint, allowed_quote_mints)
+        except Exception:
+            reject(rejects, mint, "pool", "token_pools_http")
+            stats.record(0)
+            continue
+        stats.record(len(addresses))
+        for address in addresses:
+            try:
+                pool = pool_fetcher(address)
+            except Exception:
+                reject(rejects, mint, "pool", "pool_http")
                 continue
-            mint = pool_token_mint(pool, candidate_mints, allowed_quote_mints)
-            if mint is not None:
-                kept.append((mint, pool))
-        stats.record(len(kept))
-        for mint, pool in kept:
+            if not isinstance(pool, dict):
+                reject(rejects, mint, "pool", "pool_http")
+                continue
+            if token_address(pool, "token_x") != mint:
+                reject(rejects, mint, "pool", "candidate_not_token_x")
+                continue
             reason = pool_rejection_reason(pool, config)
             if reason is not None:
                 key = (mint, reason)
@@ -424,13 +455,11 @@ def stage3_pools(tokens, config, limits, page_fetcher=None, stats=None):
                     reject(rejects, mint, "pool", reason)
                     seen_reject.add(key)
                 continue
-            candidate = build_pool_candidate(tokens_by_mint[mint], pool, config)
+            candidate = build_pool_candidate(token, pool, config)
             if candidate is None:
                 continue
             if mint not in best or candidate["projected_fee_tvl_pct_day"] > best[mint]["projected_fee_tvl_pct_day"]:
                 best[mint] = candidate
-        if not more:
-            break
     ordered = sorted(best.values(), key=lambda row: row["projected_fee_tvl_pct_day"], reverse=True)
     return ordered[:integer(config.get("max_qualified"))], rejects, stats
 
@@ -438,7 +467,8 @@ def stage3_pools(tokens, config, limits, page_fetcher=None, stats=None):
 def expected_fee_bounds(candidate, config):
     expected = candidate["trade_volume_24h"] * candidate["base_fee_pct"] / 100.0
     tolerance = number(config.get("fee_proportionality_tolerance"))
-    return expected * (1.0 - tolerance), expected * 3.0
+    upper_multiple = number(config.get("fee_proportionality_upper_multiple"), 3.0)
+    return expected * (1.0 - tolerance), expected * upper_multiple
 
 
 def route_has_pool(quote, pool):
@@ -546,31 +576,34 @@ def projection_review_row(pool, config):
     projection = pool_projection(pool)
     projected = projection[0] if projection is not None else None
     return {
-        "below_exit_bar": projected is None or projected < number(config.get("exit_fee_tvl_pct_day")),
+        # An unmeasurable projection must never assert "below bar" (that could push
+        # the trader/enforcer toward closing a healthy position on missing data).
+        "below_exit_bar": None if projected is None else projected < number(config.get("exit_fee_tvl_pct_day")),
         "pool": pool_address(pool),
         "projected_fee_tvl_pct_day": projected,
     }
 
 
-def collect_held_pool_review(config, held_pools, hype_pools, page_fetcher=None):
+def collect_held_pool_review(config, held_pools, hype_pools, pool_fetcher=None):
     wanted = set(held_pools) - set(hype_pools)
     if not wanted:
         return []
-    page_fetcher = page_fetcher or default_pool_fetcher
+    pool_fetcher = pool_fetcher or default_pool_fetcher
     found = {}
-    for page in range(1, METEORA_MAX_PAGES + 1):
-        rows, more = page_rows_and_more(page_fetcher(page), page)
-        for pool in rows:
-            if isinstance(pool, dict) and pool_address(pool) in wanted:
-                found[pool_address(pool)] = projection_review_row(pool, config)
-        if wanted.issubset(found) or not more:
-            break
-    for pool in wanted - set(found):
-        found[pool] = {
-            "below_exit_bar": True,
-            "pool": pool,
-            "projected_fee_tvl_pct_day": None,
-        }
+    for pool in wanted:
+        try:
+            row = pool_fetcher(pool)
+            found[pool] = projection_review_row(row, config) if isinstance(row, dict) else {
+                "below_exit_bar": None,
+                "pool": pool,
+                "projected_fee_tvl_pct_day": None,
+            }
+        except Exception:
+            found[pool] = {
+                "below_exit_bar": None,
+                "pool": pool,
+                "projected_fee_tvl_pct_day": None,
+            }
     return [found[pool] for pool in sorted(found)]
 
 
@@ -604,7 +637,9 @@ def append_recommendations(path: Path, qualified, open_positions, ts_ms):
             "mint": row["mint"],
             "pool": row["pool"],
             "projected_fee_tvl_pct_day": row["projected_fee_tvl_pct_day"],
+            "recommended_action": "consider_enter",
             "source": "midcap_scan",
+            "status": "active",
             "ts_ms": ts_ms,
         })
         recent.add(row["pool"])
@@ -616,11 +651,17 @@ def build_watchlist(ts_ms, funnel, qualified, held_pool_review, funnel_notes=Non
         "generated_at_ms": ts_ms,
         "held_pool_review": held_pool_review,
         "note": NOTE,
-        "qualified": qualified,
+        "qualified": [watchlist_qualified_row(row) for row in qualified],
     }
     if funnel_notes:
         doc["funnel_notes"] = sorted(set(funnel_notes))
     return doc
+
+
+def watchlist_qualified_row(row):
+    out = dict(row)
+    out.pop("trade_volume_24h", None)
+    return out
 
 
 def stage5_outputs(ts_ms, funnel, qualified, rejects, config, open_positions=None, held_pool_review=None, watchlist_path=WATCHLIST_PATH, archive_path=SCAN_ARCHIVE_PATH, recommendations_path=RECOMMENDATIONS_PATH, funnel_notes=None):
@@ -636,7 +677,7 @@ def stage5_outputs(ts_ms, funnel, qualified, rejects, config, open_positions=Non
     append_recommendations(recommendations_path, qualified, open_positions, ts_ms)
 
 
-def scan_once(ts_ms=None, http=http_json, evaluator=None, pool_fetcher=None, quote_fetcher=None):
+def scan_once(ts_ms=None, http=http_json, evaluator=None, token_pools_fetcher=None, pool_fetcher=None, quote_fetcher=None):
     started = time.monotonic()
     ts_ms = ts_ms if ts_ms is not None else now_ms()
     config = load_config()
@@ -655,13 +696,13 @@ def scan_once(ts_ms=None, http=http_json, evaluator=None, pool_fetcher=None, quo
     timings["flow_ms"] = int((time.monotonic() - t0) * 1000)
 
     t0 = time.monotonic()
-    safe, r, n = stage2_safety(flow, evaluator=evaluator, http=http, ts_ms=ts_ms, config=config)
+    safe, r, n = stage2_safety(flow, evaluator=evaluator, http=http, ts_ms=ts_ms, config=None)
     rejects.extend(r)
     notes.extend(n)
     timings["safety_ms"] = int((time.monotonic() - t0) * 1000)
 
     t0 = time.monotonic()
-    pool_candidates, r, pool_stats = stage3_pools(safe, config, limits, page_fetcher=pool_fetcher)
+    pool_candidates, r, pool_stats = stage3_pools(safe, config, limits, token_pools_fetcher=token_pools_fetcher, pool_fetcher=pool_fetcher)
     rejects.extend(r)
     timings["pool_ms"] = int((time.monotonic() - t0) * 1000)
 
@@ -671,7 +712,7 @@ def scan_once(ts_ms=None, http=http_json, evaluator=None, pool_fetcher=None, quo
     timings["verify_ms"] = int((time.monotonic() - t0) * 1000)
 
     open_positions = load_open_positions()
-    held_review = collect_held_pool_review(config, held_pool_addresses(open_positions), hype_pool_addresses(), page_fetcher=pool_fetcher)
+    held_review = collect_held_pool_review(config, held_pool_addresses(open_positions), hype_pool_addresses(), pool_fetcher=pool_fetcher)
     funnel = {
         "flow": len(flow),
         "intake": len(intake),

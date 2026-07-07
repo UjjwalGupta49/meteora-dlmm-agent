@@ -1,0 +1,13 @@
+{
+  "address": "pool_hot_weak_12h",
+  "name": "SECOND-SOL",
+  "is_blacklisted": false,
+  "tvl": 1000000,
+  "current_price": 1.0,
+  "token_x": {"address": "SecondMint111111111111111111111111111111", "decimals": 6, "price": 1.0},
+  "token_y": {"address": "So11111111111111111111111111111111111111112", "decimals": 9, "price": 200.0},
+  "pool_config": {"bin_step": 80, "base_fee_pct": 0.5, "max_fee_pct": 2.0, "protocol_fee_pct": 5.0},
+  "fees": {"30m": 1000, "1h": 900, "2h": 1800, "4h": 4000, "12h": 4500, "24h": 12000},
+  "volume": {"30m": 200000, "1h": 180000, "2h": 360000, "4h": 800000, "12h": 900000, "24h": 2400000},
+  "fee_tvl_ratio": {"30m": 0.1, "1h": 0.09, "2h": 0.18, "4h": 0.4, "12h": 0.45, "24h": 1.2}
+}

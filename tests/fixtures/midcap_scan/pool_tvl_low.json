@@ -1,0 +1,13 @@
+{
+  "address": "pool_tvl_low",
+  "name": "PASS-USDC",
+  "is_blacklisted": false,
+  "tvl": 499999,
+  "current_price": 1.0,
+  "token_x": {"address": "PassMint111111111111111111111111111111111", "decimals": 6, "price": 2.0},
+  "token_y": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "decimals": 6, "price": 1.0},
+  "pool_config": {"bin_step": 80, "base_fee_pct": 0.5, "max_fee_pct": 2.0, "protocol_fee_pct": 5.0},
+  "fees": {"24h": 20000},
+  "volume": {"24h": 4000000},
+  "fee_tvl_ratio": {"24h": 4.0}
+}
