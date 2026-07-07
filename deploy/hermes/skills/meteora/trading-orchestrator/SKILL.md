@@ -32,7 +32,7 @@ Ask compactly:
 Allowed decisions: `enter`, `hold`, `close`, `rebalance`, `claim_fees`, `swap`, `no_action`.
 
 ## Mandatory live safety
-- Universe is the pair and pools configured in `config/trading_limits.json` (currently Meteora DLMM HYPE/USDC only).
+- Universe is the pair and pools configured in `config/trading_limits.json` (core pair HYPE/USDC), plus scanner-qualified non-core pools admitted by the token_safety gate and capped by `max_noncore_allocation_pct`.
 - Hard limits are in `config/trading_limits.json`; reflection may not weaken them.
 - Enforce the `config/trading_limits.json` `max_usd_per_position` cap. Multiple active positions are allowed when each candidate position, source quality, pending-transaction state, and executor safety checks pass. Enforce a portfolio-level exposure cap only if max_total_exposure_usd is separately configured.
 - Emergency stop, stale-data checks, source disagreement checks, simulation, confirmation, and pending-transaction reconciliation are mandatory.

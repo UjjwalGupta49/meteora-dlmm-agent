@@ -7,7 +7,7 @@
       "meteorareflect"
     ],
     "safety_invariants": [
-      "HYPE/USDC Meteora only; SOL only retained for gas reserve",
+      "Core pair HYPE/USDC; non-core Meteora DLMM entries only via the token_safety gate and max_noncore_allocation_pct in config/trading_limits.json; SOL only retained for gas reserve",
       "no emergency stop",
       "fresh coherent Binance USD-M HYPEUSDT/Jupiter quote/Meteora/RPC data; do not use Binance HYPER as HYPE proxy",
       "source disagreement within config/trading_limits.json",
@@ -18,7 +18,7 @@
     ],
     "trader_use": "live_trading_learning_entries_and_position_management"
   },
-  "description": "Machine-editable Meteora HYPE/USDC strategy registry. Research/lab/reflection agents may propose or edit strategies here; trader treats them as advisory unless executor safety gates pass.",
+  "description": "Machine-editable Meteora strategy registry (core pair HYPE/USDC + gated non-core). Research/lab/reflection agents may propose or edit strategies here; trader treats them as advisory unless executor safety gates pass.",
   "recommendation_schema": {
     "allowed_actions": [
       "consider_enter",
@@ -216,7 +216,7 @@
         "style": "moderate_width_centered_near_active_bin",
         "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
       },
-      "retired_reason": "scorecard 2026-07-03: n=3 closed, 0% avg active-at-bin — pool fee spikes did not convert to position earnings",
+      "retired_reason": "scorecard 2026-07-03: n=3 closed, 0% avg active-at-bin \u2014 pool fee spikes did not convert to position earnings",
       "sizing": {
         "default_max_usd": 250,
         "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
@@ -381,7 +381,7 @@
         "executor simulation/build failure",
         "trend_regime_now is down or flat",
         "uptrend evidence depends on missing 6h or 24h market_trends horizons",
-        "strong breakout momentum in up regime (high structure_regime_now.trend_efficiency — hold HYPE instead)"
+        "strong breakout momentum in up regime (high structure_regime_now.trend_efficiency \u2014 hold HYPE instead)"
       ],
       "objective": "Keep HYPE beta in an uptrend while laddering sells into strength through DLMM bins above the active price and earning fees on the way up.",
       "thesis": "Depositing HYPE only in bins above the active bin keeps full token exposure until price rallies into the range, then gradually sells HYPE into strength while earning fees. This shape exists to beat holding HYPE in an uptrend, not to be market-neutral.",
@@ -457,6 +457,50 @@
         "note": "Advisory half-size until the card has 3 graded outcomes; hard cap unchanged."
       },
       "source": "operator_discovery_upgrade_20260703"
+    },
+    {
+      "id": "midcap_quote_ladder_lp",
+      "display_name": "Mid-cap quote ladder LP (scanner-fed, research candidate)",
+      "enabled": true,
+      "source": "midcap expansion 2026-07-08; see strategy card",
+      "objective": "Earn fee income from the discovery-to-dilution window of scanner-qualified non-core pools; graded on net USD PnL per day, not vs hold-HYPE.",
+      "thesis": "Single-sided USDC bid-ask below price in an oscillating organically-traded mid-cap pool collects fees on churn without holding the token up front; exit on fee decay or deterministic price legs, never on drift.",
+      "entry_lens": "scanner_qualified_pools_only_never_named_tokens",
+      "behavior": [
+        "enter_only_from_research_midcap_watchlist_qualified_rows",
+        "one_sided_usdc_below_active_bin_strategytype_bidaskbalanced",
+        "register_net_pnl_stop_and_full_fill_below_legs_at_entry",
+        "exploration_size_and_max_noncore_allocation_pct_respected",
+        "record_strategy_id_side_width_and_invalidation_in_decision_log"
+      ],
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "token_safety gate failure at execution time",
+        "held pool below_exit_bar on two consecutive scans (mandates close/rotate, blocks adds)"
+      ],
+      "positive_evidence": [
+        {
+          "field": "projected_fee_tvl_pct_day",
+          "operator": ">=",
+          "value_source": "config/midcap_scan.json:min_projected_fee_tvl_pct_day",
+          "value": 1.5,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Wide enough that ordinary drift never forces a touch; sim --shapes ranks width and shape together; no default width."
+      },
+      "sizing": {
+        "default_max_usd": 150,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "exploration budget within max_noncore_allocation_pct"
+      },
+      "exit_learning_policy": "Fee decay (below exit bar two consecutive scans), net-PnL stop, or full-fill-below dwell close; no averaging down; re-entry requires a fresh full screen."
     }
   ],
   "updated_at_ms": 1783147474617
