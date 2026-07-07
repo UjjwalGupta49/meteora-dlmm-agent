@@ -18,8 +18,8 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 - Q4: What bin radius maximized fee yield per dollar-day historically? — needs ≥3 distinct graded widths in the ledger — join bin_width × fee_yield then rank.
 - Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? — lab must score `cand_pool_fee_hi_cex_vol_low` forward-lift and report.
 - Q7: Does `one_sided_hype_ask_lp` beat holding HYPE through an up-regime? (grade first trial positions on `pnl_vs_hold_at_entry_usd`, not fees.)
-- Q8: What per-dollar fee edge do the smaller configured pools sustain vs ANCx over a week of snapshots, and does depth (slippage on $250) erase it?
 - Q9: Does Jupiter route share predict our realized position fee velocity better than per-dollar fee APR? (join `derived.jupiter.route_share` history against ledger position_fee_velocity per venue once non-ANCx positions grade; predicate-testable.)
+- Q10: Does two-sided Spot underperform hold-HYPE in bull posture because it sells too much beta, and should one_sided_hype_ask_lp get the next clean up-regime trial instead of another neutral Spot add?
 
 ## ANSWERED
 
@@ -43,6 +43,13 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 **Finding:** Among configured pools, **ANCx141S…** leads on **TVL** (~5.69M USD) and **m5/h1 fee velocity** (~551 / ~483 USD/h) with active m5 volume (~25.5k). **6F4r** is secondary (~35–42 USD/h m5, ~337k TVL). **F2Bst** smaller. **DXfn** shows **zero** h1/m5 fee velocity in packet — not a viable fee target. Venue choice must cite fee-per-dollar-of-TVL across configured pools — absolute fee velocity and TVL leadership are NOT venue authority. Per-dollar fee APR (2026-07-04 packet): F2Bst ~1.30, 4vQa ~1.14, 6F4r ~0.60, ANCx ~0.27 — alt pools can lead per deployed dollar while ANCx leads absolute velocity.
 
 **Action:** No pool-switch recommendation; monitor_only handoff for open book.
+
+### Q8 (2026-07-07, meteoraresearch)
+**Source:** `history/market_snapshots.jsonl` recent 7d window (2,101 packets; 895 packets with configured pool fee/depth rows), `history/position_ledger.jsonl`, and latest packet.
+
+**Finding:** Smaller pools sustained a real per-dollar edge versus ANCx, but depth filters which edge is tradable at the $250 cap. Median fee-per-dollar/day: **F2Bst ~0.308%** and **6F4r ~0.254%** vs **ANCx ~0.110%**; median ratio vs ANCx: **F2Bst 2.44×** and **6F4r 2.39×**. They were ≥2× ANCx in ~58.8% and ~56.7% of paired snapshots. Realized ledger is directionally consistent: F2Bst two-sided positions n=14 mean fee yield ~1.99%/day, 6F4r n=10 ~1.72%/day, ANCx n=23 ~0.64%/day. Depth caveat: median active-bin depth makes $250 about **120%** of F2Bst active depth, but only **9.8%** of 6F4r and **0.8%** of ANCx. Latest packet best per-dollar pool is **6F4r** (fee_per_dollar_per_hour ~0.000170); Jupiter route share still favors F2Bst (0.50) but current F2Bst active-bin depth is only ~$192.
+
+**Action:** Appended research-only proposal/recommendation: prefer 6F4r over ANCx for the next non-duplicate two-sided/chop trial when gates and portfolio shape allow; treat F2Bst as high-edge but size/depth constrained (reduce below $250 or require planner depth evidence), not an automatic full-size venue.
 
 ### Q2 (2026-07-04, meteoraresearch, partial)
 **Source:** `research/market_trends.json` + `state/latest_market_packet.json` + scorecard `two_sided_spot_lp`.

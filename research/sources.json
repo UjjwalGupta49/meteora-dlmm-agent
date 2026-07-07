@@ -70,7 +70,7 @@
     "bid-ask"
    ],
    "title": "Meteora official DLMM strategies and use cases",
-   "url": "https://docs.meteora.ag/product-overview/dlmm-overview/strategies-and-use-cases"
+   "url": "https://docs.meteora.ag/product-overview/meteora-liquidity-pools/dlmm-overview/strategies-and-use-cases"
   },
   {
    "id": "meteora_docs_dlmm_overview",
@@ -82,7 +82,7 @@
     "dynamic-fees"
    ],
    "title": "Meteora DLMM overview and fee mechanics",
-   "url": "https://docs.meteora.ag/product-overview/dlmm-overview/what-is-dlmm"
+   "url": "https://docs.meteora.ag/product-overview/meteora-liquidity-pools/dlmm-overview/dlmm-program"
   },
   {
    "extract": false,
