@@ -1,0 +1,107 @@
+[
+  {
+    "id": "PassMint111111111111111111111111111111111",
+    "symbol": "PASS",
+    "mcap": 12000000,
+    "firstPool": {
+      "createdAt": "2026-07-01T00:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 3600000,
+      "sellOrganicVolume": 3400000,
+      "organicScoreLabel": "high",
+      "numTraders": 900,
+      "priceChange": 8
+    }
+  },
+  {
+    "id": "LowVolMint1111111111111111111111111111111",
+    "symbol": "LOWVOL",
+    "mcap": 11000000,
+    "firstPool": {
+      "createdAt": "2026-07-01T00:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 1000000,
+      "sellOrganicVolume": 1200000,
+      "organicScoreLabel": "high",
+      "numTraders": 900,
+      "priceChange": 4
+    }
+  },
+  {
+    "id": "OneSidedMint11111111111111111111111111111",
+    "symbol": "ONESIDE",
+    "mcap": 11000000,
+    "firstPool": {
+      "createdAt": "2026-07-01T00:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 6000000,
+      "sellOrganicVolume": 0,
+      "organicScoreLabel": "high",
+      "numTraders": 900,
+      "priceChange": 4
+    }
+  },
+  {
+    "id": "LowTraderMint1111111111111111111111111111",
+    "symbol": "LOWTR",
+    "mcap": 11000000,
+    "firstPool": {
+      "createdAt": "2026-07-01T00:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 3000000,
+      "sellOrganicVolume": 3000000,
+      "organicScoreLabel": "medium",
+      "numTraders": 100,
+      "priceChange": 4
+    }
+  },
+  {
+    "id": "TrendingMint11111111111111111111111111111",
+    "symbol": "TREND",
+    "mcap": 11000000,
+    "firstPool": {
+      "createdAt": "2026-07-01T00:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 3000000,
+      "sellOrganicVolume": 3000000,
+      "organicScoreLabel": "high",
+      "numTraders": 900,
+      "priceChange": 35
+    }
+  },
+  {
+    "id": "YoungMint1111111111111111111111111111111",
+    "symbol": "YOUNG",
+    "mcap": 11000000,
+    "firstPool": {
+      "createdAt": "2026-07-08T11:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 3000000,
+      "sellOrganicVolume": 3000000,
+      "organicScoreLabel": "high",
+      "numTraders": 900,
+      "priceChange": 4
+    }
+  },
+  {
+    "id": "SecondMint111111111111111111111111111111",
+    "symbol": "SECOND",
+    "mcap": 13000000,
+    "firstPool": {
+      "createdAt": "2026-07-01T00:00:00Z"
+    },
+    "stats24h": {
+      "buyOrganicVolume": 4000000,
+      "sellOrganicVolume": 3000000,
+      "organicScoreLabel": "medium",
+      "numTraders": 700,
+      "priceChange": -9
+    }
+  }
+]
