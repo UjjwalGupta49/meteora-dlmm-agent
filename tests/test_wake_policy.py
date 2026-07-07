@@ -296,6 +296,10 @@ class WakePolicyTests(unittest.TestCase):
         self.assertEqual(reason['margin'], 1.5)
         self.assertEqual(reason['horizon_hours'], 6)
         self.assertEqual(reason['entry_opportunity_since_ms'], now)
+        self.assertEqual(reason['floor_usd'], 25.0)
+        self.assertIn('floor_expected_lifetime_edge_usd', reason)
+        self.assertIn('min_lifetime_edge_usd', reason)
+        self.assertGreaterEqual(reason['floor_expected_lifetime_edge_usd'], reason['min_lifetime_edge_usd'])
     def test_entry_opportunity_one_passing_tick_is_not_emitted_after_clear(self):
         policy=self._entry_policy(); now=1_700_000_000_000
         first=self._entry_eval(self._entry_packet(), policy, now)
@@ -324,6 +328,42 @@ class WakePolicyTests(unittest.TestCase):
         policy=mw.validate_policy({'schema_version':1,'enabled_conditions':['entry_opportunity'],'cooldown_seconds':0})
         for key,value in mw.ENTRY_OPPORTUNITY_DEFAULTS.items():
             self.assertEqual(policy[key], value)
+    def test_entry_opportunity_thin_floor_lifetime_edge_blocked_while_horizon_passes(self):
+        policy={**self._entry_policy(),'entry_opportunity_min_lifetime_edge_usd':2.0}
+        now=1_700_000_000_000
+        limits={'max_usd_per_position':100}
+        pkt=self._entry_packet(fee_velocity=3.10)
+        width_bins=13; depth=100.0; fv=3.10; candidate=100.0; floor=25.0
+        fee_h_max=fv*(candidate/width_bins)/(depth+candidate/width_bins)
+        fee_h_floor=fv*(floor/width_bins)/(depth+floor/width_bins)
+        self.assertGreaterEqual(fee_h_max*6, 0.88*1.5)
+        self.assertLess(fee_h_floor*21, 2.0)
+        self.assertGreaterEqual(fee_h_max*21, 2.0)
+        direct=mw.entry_opportunity_reason(pkt, policy, limits, now)
+        self.assertIsNone(direct)
+        first=self._entry_eval(pkt, policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._entry_eval(pkt, policy, now+300000)
+        self.assertFalse(any(r.get('code')=='entry_opportunity' for r in second['reasons']))
+    def test_entry_opportunity_lowered_floor_lifetime_edge_allows_emit(self):
+        policy={**self._entry_policy(),'entry_opportunity_min_lifetime_edge_usd':1.0}
+        now=1_700_000_000_000
+        limits={'max_usd_per_position':100}
+        pkt=self._entry_packet(fee_velocity=3.10)
+        direct=mw.entry_opportunity_reason(pkt, policy, limits, now)
+        self.assertIsNotNone(direct)
+        self.assertGreaterEqual(direct['expected_net_usd'], direct['required_net_usd'])
+        self.assertLess(direct['floor_expected_lifetime_edge_usd'], direct['expected_lifetime_edge_usd'])
+        self.assertGreaterEqual(direct['floor_expected_lifetime_edge_usd'], direct['min_lifetime_edge_usd'])
+        first=self._entry_eval(pkt, policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._entry_eval(pkt, policy, now+300000)
+        reasons=[r for r in second['reasons'] if r.get('code')=='entry_opportunity']
+        self.assertEqual(len(reasons), 1)
+        reason=reasons[0]
+        self.assertEqual(reason['floor_usd'], 25.0)
+        self.assertGreaterEqual(reason['floor_expected_lifetime_edge_usd'], reason['min_lifetime_edge_usd'])
+        self.assertEqual(reason['lifetime_hours'], 21)
     def _fee_velocity_policy(self, sustained_ticks=2, ratio=3.0):
         return {'enabled_conditions':['fee_velocity_change'],'cooldown_seconds':3600,'schema_version':1,'fee_velocity_growth_ratio':ratio,'fee_velocity_sustained_ticks':sustained_ticks}
     def _fee_velocity_packet(self, level, change_pct):

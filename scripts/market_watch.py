@@ -28,7 +28,7 @@ COOLDOWN_STATE_TTL_MS=24*60*60*1000
 HTF_CACHE_PATH=Path('state/htf_cache.json')
 HTF_REFRESH_MS=60*60*1000
 HTF_STALE_MS=6*60*60*1000
-ENTRY_OPPORTUNITY_DEFAULTS={'entry_opportunity_margin_neutral':1.5,'entry_opportunity_margin_bear':2.5,'entry_opportunity_reference_range_pct':1.2,'entry_opportunity_horizon_hours':6,'entry_opportunity_min_usd':25}
+ENTRY_OPPORTUNITY_DEFAULTS={'entry_opportunity_margin_neutral':1.5,'entry_opportunity_margin_bear':2.5,'entry_opportunity_reference_range_pct':1.2,'entry_opportunity_horizon_hours':6,'entry_opportunity_min_usd':25,'entry_opportunity_min_lifetime_edge_usd':0.88,'entry_opportunity_lifetime_hours':21}
 ACTIVE_PENDING_STATUSES=('built','intent','intent_prepared','building','simulated_ready','sending','submitted','unknown','partial','rebalance_step_pending','rebalance_remove_intent','rebalance_remove_confirmed','rebalance_add_ready','rebalance_add_intent')
 
 def safe_error(value):
@@ -658,10 +658,21 @@ def entry_opportunity_reason(packet, policy, limits, now):
     if return_7d is None: return_7d=0.0
     drift_h=candidate_usd*max(0.0, -(return_7d/100.0))/(7*24)
     margin, posture_regime=entry_opportunity_margin(policy, now)
-    expected_net=(best['expected_fee_h']-drift_h)*horizon
+    expected_net_per_hour=best['expected_fee_h']-drift_h
+    expected_net=expected_net_per_hour*horizon
     required=0.88*margin
     if expected_net < required: return None
-    return {'code':'entry_opportunity','severity':'medium','pool':best['pool'],'candidate_usd':round(candidate_usd,2),'idle_usd':round(idle_usd,2),'expected_fee_h':round(best['expected_fee_h'],6),'drift_h':round(drift_h,6),'margin':round(margin,6),'horizon_hours':round(horizon,6),'expected_net_usd':round(expected_net,6),'required_net_usd':round(required,6),'reference_range_pct':round(ref_pct,6),'width_bins':best['width_bins'],'pos_per_bin':round(best['pos_per_bin'],6),'active_bin_depth_usd':round(best['active_bin_depth_usd'],2),'fee_velocity_usd_per_hour':round(best['fee_velocity_usd_per_hour'],6),'posture_regime':posture_regime}
+    min_lifetime_edge=_float(policy.get('entry_opportunity_min_lifetime_edge_usd'), ENTRY_OPPORTUNITY_DEFAULTS['entry_opportunity_min_lifetime_edge_usd'])
+    lifetime_hours=_float(policy.get('entry_opportunity_lifetime_hours'), ENTRY_OPPORTUNITY_DEFAULTS['entry_opportunity_lifetime_hours'])
+    expected_lifetime_edge_usd=expected_net_per_hour*lifetime_hours
+    floor_usd=min(candidate_usd, min_usd)
+    floor_pos_per_bin=floor_usd/best['width_bins']
+    floor_expected_fee_h=best['fee_velocity_usd_per_hour']*floor_pos_per_bin/(best['active_bin_depth_usd']+floor_pos_per_bin)
+    floor_drift_h=floor_usd*max(0.0, -(return_7d/100.0))/(7*24)
+    floor_expected_net_per_hour=floor_expected_fee_h-floor_drift_h
+    floor_lifetime_edge_usd=floor_expected_net_per_hour*lifetime_hours
+    if min_lifetime_edge > 0 and lifetime_hours > 0 and floor_lifetime_edge_usd < min_lifetime_edge: return None
+    return {'code':'entry_opportunity','severity':'medium','pool':best['pool'],'candidate_usd':round(candidate_usd,2),'idle_usd':round(idle_usd,2),'expected_fee_h':round(best['expected_fee_h'],6),'drift_h':round(drift_h,6),'margin':round(margin,6),'horizon_hours':round(horizon,6),'expected_net_usd':round(expected_net,6),'required_net_usd':round(required,6),'expected_lifetime_edge_usd':round(expected_lifetime_edge_usd,6),'floor_usd':round(floor_usd,2),'floor_expected_lifetime_edge_usd':round(floor_lifetime_edge_usd,6),'min_lifetime_edge_usd':round(min_lifetime_edge,6),'lifetime_hours':round(lifetime_hours,6),'reference_range_pct':round(ref_pct,6),'width_bins':best['width_bins'],'pos_per_bin':round(best['pos_per_bin'],6),'active_bin_depth_usd':round(best['active_bin_depth_usd'],2),'fee_velocity_usd_per_hour':round(best['fee_velocity_usd_per_hour'],6),'posture_regime':posture_regime}
 
 def track_entry_opportunity(reason, now_ms_, state):
     state=dict(state) if isinstance(state,dict) else {}; changed=False
