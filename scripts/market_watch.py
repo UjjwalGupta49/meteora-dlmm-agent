@@ -30,6 +30,9 @@ HTF_REFRESH_MS=60*60*1000
 HTF_STALE_MS=6*60*60*1000
 ENTRY_OPPORTUNITY_DEFAULTS={'entry_opportunity_margin_neutral':1.5,'entry_opportunity_margin_bear':2.5,'entry_opportunity_reference_range_pct':1.2,'entry_opportunity_horizon_hours':6,'entry_opportunity_min_usd':25,'entry_opportunity_min_lifetime_edge_usd':0.88,'entry_opportunity_lifetime_hours':21}
 ACTIVE_PENDING_STATUSES=('built','intent','intent_prepared','building','simulated_ready','sending','submitted','unknown','partial','rebalance_step_pending','rebalance_remove_intent','rebalance_remove_confirmed','rebalance_add_ready','rebalance_add_intent')
+MIDCAP_WATCHLIST_PATH=Path('research/midcap_watchlist.json')
+MIDCAP_WATCHLIST_FRESH_MS=6*60*60*1000
+MAX_MIDCAP_WATCHLIST_POOLS=3
 
 def safe_error(value):
     return re.sub(r"https?://[^\s'\"/]+(?:/[^\s'\"]*)?", '[redacted-url]', str(value))
@@ -326,25 +329,105 @@ def collect_rpc_wallet():
     data['hype_balance']=data['base_balance']
     return data
 
-def collect_meteora():
+def _allowed_mints(limits):
+    allowed=(((limits or {}).get('universe') or {}).get('allowed_mints') or {})
+    return {v for v in allowed.values() if isinstance(v,str) and v}
+
+def _noncore_position_pools(authoritative_positions, allowed_mints):
+    out=[]
+    for pos in authoritative_positions or []:
+        if not isinstance(pos, dict): continue
+        pool=pos.get('pool')
+        token_x=pos.get('tokenXMint') or ((pos.get('tokenX') or {}).get('mint') if isinstance(pos.get('tokenX'), dict) else None)
+        if pool and token_x and token_x not in allowed_mints and pool not in out:
+            out.append(pool)
+    return out
+
+def _watchlist_pool_address(row):
+    if isinstance(row, str): return row
+    if not isinstance(row, dict): return None
+    for key in ('pool','pool_address','address','pairAddress'):
+        if isinstance(row.get(key), str) and row.get(key): return row.get(key)
+    return None
+
+def _watchlist_qualified_rows(data):
+    if isinstance(data, dict):
+        if isinstance(data.get('qualified'), list): return data.get('qualified') or []
+        rows=data.get('pools') or data.get('candidates') or []
+    elif isinstance(data, list):
+        rows=data
+    else:
+        return []
+    out=[]
+    for row in rows or []:
+        if isinstance(row, str):
+            out.append(row); continue
+        if not isinstance(row, dict): continue
+        status=str(row.get('status') or row.get('classification') or row.get('decision') or '').lower()
+        if row.get('qualified') is True or status == 'qualified':
+            out.append(row)
+    return out
+
+def _midcap_watchlist_pools(now=None):
+    p=ROOT/MIDCAP_WATCHLIST_PATH
+    if not p.exists(): return [], None
+    try:
+        data=json.loads(p.read_text())
+    except Exception as e:
+        return [], {'status':'unreadable','path':str(MIDCAP_WATCHLIST_PATH),'error':type(e).__name__}
+    generated=_valid_until_ms(data.get('generated_at_ms') if isinstance(data,dict) else None)
+    tick=now_ms() if now is None else now
+    if generated is None:
+        return [], {'status':'unreadable','path':str(MIDCAP_WATCHLIST_PATH),'error':'missing_generated_at_ms'}
+    age=tick-generated
+    if age < 0 or age > MIDCAP_WATCHLIST_FRESH_MS:
+        return [], {'status':'stale','path':str(MIDCAP_WATCHLIST_PATH),'generated_at_ms':int(generated),'age_ms':int(age)}
+    pools=[]
+    for row in _watchlist_qualified_rows(data):
+        pool=_watchlist_pool_address(row)
+        if pool and pool not in pools:
+            pools.append(pool)
+        if len(pools) >= MAX_MIDCAP_WATCHLIST_POOLS:
+            break
+    return pools, {'status':'fresh','path':str(MIDCAP_WATCHLIST_PATH),'generated_at_ms':int(generated),'qualified_pools_used':len(pools)}
+
+def noncore_pool_plan(authoritative_positions, limits, now=None):
+    allowed=_allowed_mints(limits) or {BASE, QUOTE}
+    pools=_noncore_position_pools(authoritative_positions, allowed)
+    watch_pools, note=_midcap_watchlist_pools(now)
+    for pool in watch_pools:
+        if pool not in pools:
+            pools.append(pool)
+    return pools, note
+
+def collect_meteora(extra_pools=None):
     if not os.getenv('SOLANA_PUBLIC_KEY'): raise RuntimeError('missing_public_key_for_position_read')
     pools=load_json(Path('config/pools.json'), {'pools': DEFAULT_POOLS}).get('pools', DEFAULT_POOLS)
+    configured=list(pools)
+    for pool in extra_pools or []:
+        if pool and pool not in pools:
+            pools.append(pool)
+    extra_set=set(pools)-set(configured)
     env={k:v for k,v in os.environ.items() if k not in FORBIDDEN_ENV}
     cp=subprocess.run([resolve_node_binary(), str(ROOT/'scripts/meteora_pool_snapshot.cjs'), ','.join(pools), os.getenv('SOLANA_PUBLIC_KEY','')], cwd=ROOT, env=env, text=True, capture_output=True, timeout=60)
     if cp.returncode: raise RuntimeError(safe_error(cp.stderr or cp.stdout)[:300])
     data=json.loads(cp.stdout)['data']
     bad=[]
     for row in data:
-        if row.get('error'): bad.append({'pool':row.get('pool'),'error':row.get('error')})
+        pool=row.get('pool')
+        if pool in extra_set:
+            row['_non_core_pool']=True
+            continue
+        if row.get('error'): bad.append({'pool':pool,'error':row.get('error')})
         if (row.get('tokenX') or {}).get('decimals') is None or (row.get('tokenY') or {}).get('decimals') is None:
-            bad.append({'pool':row.get('pool'),'error':'missing_mint_decimals'})
+            bad.append({'pool':pool,'error':'missing_mint_decimals'})
         if (row.get('activeBin') or {}).get('binId') is None:
-            bad.append({'pool':row.get('pool'),'error':'missing_active_bin'})
+            bad.append({'pool':pool,'error':'missing_active_bin'})
         reserves=row.get('reserves') or {}
         if (reserves.get('xAmount') or {}).get('error') or (reserves.get('yAmount') or {}).get('error'):
-            bad.append({'pool':row.get('pool'),'error':'incomplete_reserve_read'})
+            bad.append({'pool':pool,'error':'incomplete_reserve_read'})
         for pos in row.get('positions') or []:
-            if pos.get('error'): bad.append({'pool':row.get('pool'),'error':pos.get('error')})
+            if pos.get('error'): bad.append({'pool':pool,'error':pos.get('error')})
     if bad: raise RuntimeError('incomplete_meteora_pool_read:'+json.dumps(bad)[:180])
     return data
 
@@ -354,11 +437,31 @@ def ui(raw, decimals):
 
 def pair_ok(pool): return {pool.get('tokenX',{}).get('mint'), pool.get('tokenY',{}).get('mint')} == {BASE, QUOTE}
 
+def supported_pool(pool):
+    mints={pool.get('tokenX',{}).get('mint'), pool.get('tokenY',{}).get('mint')}
+    return QUOTE in mints and None not in mints
+
+def pool_token_prices(pool, base_price):
+    tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{}); active=pool.get('activeBin') or {}
+    prices={}
+    if tx.get('mint')==QUOTE: prices[tx.get('mint')]=1.0
+    if ty.get('mint')==QUOTE: prices[ty.get('mint')]=1.0
+    if tx.get('mint')==BASE and base_price: prices[tx.get('mint')]=float(base_price)
+    if ty.get('mint')==BASE and base_price: prices[ty.get('mint')]=float(base_price)
+    active_price=_float(active.get('price'), None)
+    if active_price and active_price > 0:
+        if ty.get('mint') in prices and tx.get('mint') not in prices:
+            prices[tx.get('mint')]=active_price*prices[ty.get('mint')]
+        if tx.get('mint') in prices and ty.get('mint') not in prices:
+            prices[ty.get('mint')]=prices[tx.get('mint')]/active_price
+    return prices
+
 def token_values(pool, pos, base_price):
     tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{})
     x_ui=ui(pos.get('totalXAmount'), tx.get('decimals')); y_ui=ui(pos.get('totalYAmount'), ty.get('decimals'))
     fx_ui=ui(pos.get('feeX'), tx.get('decimals')); fy_ui=ui(pos.get('feeY'), ty.get('decimals'))
-    def val(mint, amount): return amount*(base_price or 0) if mint==BASE else amount if mint==QUOTE else 0
+    prices=pool_token_prices(pool, base_price)
+    def val(mint, amount): return amount*(prices.get(mint) or 0)
     return {'tokenX_ui':x_ui,'tokenY_ui':y_ui,'feeX_ui':fx_ui,'feeY_ui':fy_ui,'value_usd':val(tx.get('mint'), x_ui)+val(ty.get('mint'), y_ui),'claimable_fee_usd':val(tx.get('mint'), fx_ui)+val(ty.get('mint'), fy_ui)}
 
 def previous_positions(rows): return {p.get('position'):p for p in (rows or [])}
@@ -419,12 +522,21 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
     prev_pos=previous_positions(authoritative_positions)
     positions=[]; pools=[]; pair_errors=[]
     for pool in data:
-        ok=pair_ok(pool)
-        if not ok: pair_errors.append({'pool':pool.get('pool'),'tokenX':pool.get('tokenX'),'tokenY':pool.get('tokenY')})
+        if pool.get('error'):
+            err={'pool':pool.get('pool'),'error':pool.get('error')}
+            if pool.get('_non_core_pool'): err['non_core']=True
+            pair_errors.append(err)
+            continue
+        ok=pair_ok(pool) or (pool.get('_non_core_pool') and supported_pool(pool))
+        if not ok:
+            err={'pool':pool.get('pool'),'tokenX':pool.get('tokenX'),'tokenY':pool.get('tokenY')}
+            if pool.get('_non_core_pool'): err['non_core']=True
+            pair_errors.append(err)
         active_bin=pool.get('activeBin') or {}; active=active_bin.get('binId'); tx=pool.get('tokenX',{}); ty=pool.get('tokenY',{})
         reserve_x=(pool.get('reserves') or {}).get('xAmount') or {}; reserve_y=(pool.get('reserves') or {}).get('yAmount') or {}
-        tvl=(ui(reserve_x.get('raw'), tx.get('decimals')) * (base_price if tx.get('mint')==BASE else 1 if tx.get('mint')==QUOTE else 0)) + (ui(reserve_y.get('raw'), ty.get('decimals')) * (base_price if ty.get('mint')==BASE else 1 if ty.get('mint')==QUOTE else 0))
-        active_bin_depth_usd=None if active_bin.get('xAmount') is None or active_bin.get('yAmount') is None or tx.get('decimals') is None or ty.get('decimals') is None else (ui(active_bin.get('xAmount'), tx.get('decimals')) * (base_price if tx.get('mint')==BASE else 1 if tx.get('mint')==QUOTE else 0)) + (ui(active_bin.get('yAmount'), ty.get('decimals')) * (base_price if ty.get('mint')==BASE else 1 if ty.get('mint')==QUOTE else 0))
+        prices=pool_token_prices(pool, base_price)
+        tvl=(ui(reserve_x.get('raw'), tx.get('decimals')) * (prices.get(tx.get('mint')) or 0)) + (ui(reserve_y.get('raw'), ty.get('decimals')) * (prices.get(ty.get('mint')) or 0))
+        active_bin_depth_usd=None if active_bin.get('xAmount') is None or active_bin.get('yAmount') is None or tx.get('decimals') is None or ty.get('decimals') is None else (ui(active_bin.get('xAmount'), tx.get('decimals')) * (prices.get(tx.get('mint')) or 0)) + (ui(active_bin.get('yAmount'), ty.get('decimals')) * (prices.get(ty.get('mint')) or 0))
         market=pool_market.get(pool.get('pool')) or {}
         fee_info=pool.get('feeInfo') or {}
         total_fee_pct=_float(pool.get('dynamicFee'), _float(fee_info.get('baseFeeRatePercentage')))
@@ -962,12 +1074,16 @@ def collect_once():
     load_env_file_allowlist()
     limits=load_json(Path('config/trading_limits.json'), {}); policy, perr=load_policy(); prev=load_json(Path('state/latest_market_packet.json'), {})
     authoritative=load_json(Path('state/open_positions.json'), None)
-    sources={'market_data':source_result('market_data',collect_binance),'jupiter':source_result('jupiter',collect_jupiter),'pool_market':source_result('pool_market',collect_pool_market),'rpc_wallet_public':source_result('rpc_wallet_public',collect_rpc_wallet),'meteora':source_result('meteora',collect_meteora)}
+    noncore_pools, watchlist_note=noncore_pool_plan(authoritative if isinstance(authoritative,list) else [], limits)
+    sources={'market_data':source_result('market_data',collect_binance),'jupiter':source_result('jupiter',collect_jupiter),'pool_market':source_result('pool_market',collect_pool_market),'rpc_wallet_public':source_result('rpc_wallet_public',collect_rpc_wallet),'meteora':source_result('meteora',lambda: collect_meteora(noncore_pools))}
     if not isinstance(authoritative,list):
         sources['meteora']={'ok':False,'name':'meteora','ts_ms':now_ms(),'error':'malformed_authoritative_open_positions','age_seconds':0}
         authoritative=[]
     packet={'schema_version':1,'ts_ms':now_ms(),'universe':UNIVERSE,'sources':sources,'derived':derive_packet(sources, authoritative),'policy_error':perr}; add_histories(packet, prev)
-    if sources['meteora'].get('ok') and sources['rpc_wallet_public'].get('ok') and not packet['derived'].get('pair_errors'):
+    if watchlist_note and watchlist_note.get('status') != 'fresh':
+        packet['derived']['non_core_pool_watchlist']=watchlist_note
+    core_pair_errors=[e for e in (packet['derived'].get('pair_errors') or []) if not e.get('non_core')]
+    if sources['meteora'].get('ok') and sources['rpc_wallet_public'].get('ok') and not core_pair_errors:
         write_json(Path('state/open_positions.json'), packet['derived'].get('positions') or []); write_json(Path('state/position_sync_status.json'), {'status':'synced','ts_ms':packet['ts_ms'],'count':len(packet['derived'].get('positions') or [])})
     else:
         write_json(Path('state/position_sync_status.json'), {'status':'unknown_block_exposure_increase','ts_ms':packet['ts_ms'],'reason':sources['meteora'].get('error') or sources['rpc_wallet_public'].get('error') or packet['derived'].get('pair_errors')})
