@@ -1,13 +1,28 @@
 # Meteora Live HYPE/USDC Agent
 
-Simple live-gated Hermes architecture for Meteora DLMM HYPE/USDC LP management.
+Live-gated Hermes architecture for Meteora DLMM HYPE/USDC LP management.
 
-Status: implemented and awaiting user review. Exactly three cron jobs exist and are paused. Gateway remains off. Live submission is enabled in config/trading_limits.json, but every fund-moving executor call still requires explicit --submit; verification commands must omit --submit.
+Status: implemented and awaiting user review. Live Hermes gateways and scheduler wrappers are deployed across the five-profile architecture; see `deploy/SETUP.md` for cron wiring. Live submission is enabled in config/trading_limits.json, but every fund-moving executor call still requires explicit `--submit` and passes executor safety checks; verification commands must omit `--submit`.
 
-## Jobs
+## Five-profile architecture
+
+Five Hermes profiles under `~/.hermes/profiles/`:
+
+| Profile | Role |
+|---------|------|
+| `meteoratrader` | Watcher (*/5 min) + gated LLM trade decisions — sole live-submit authority |
+| `meteorareflect` | Scheduled 4-hour reflection (trade assessment + missed-opportunity review) |
+| `meteoraresearch` | Research scout + market posture refresh |
+| `meteoralab` | Feature lab / local evaluator |
+| `meteoraeval` | Offline evaluation harness |
+
+Core trading jobs (meteoratrader):
 - meteora-market-watch: script-only, cron */5 * * * *. Collects live Meteora/Jupiter/Binance/RPC/wallet public state, syncs state/open_positions.json from chain only after complete owner-position reads, writes state/latest_market_packet.json, appends history/market_snapshots.jsonl, and writes state/latest_wake_evaluation.json.
-- meteora-trade-decision: gated LLM, cron 1-59/5 * * * *. False gate final line is {"wakeAgent": false}; true gate injects compact context. Performs post-close review itself when close is observed.
-- meteora-reflection: LLM, cron 0 */12 * * *. Reviews trade outcomes and missed opportunities across all snapshots, then replay-tests any wake-condition changes before atomic activation.
+- meteora-trade-decision: gated LLM, fired by the watcher wrapper when wakeAgent is true. False gate final line is {"wakeAgent": false}; true gate injects compact context. Performs post-close review itself when close is observed.
+
+Learning jobs (research / lab / reflect) use `deploy/hermes/profiles/shared/learning_watch.py` as the quota-guarded cron wrapper; see `deploy/SETUP.md` for cron wiring.
+
+**Deployment note:** after merging wrapper changes in this repo, copy updated scripts to live profiles — e.g. `deploy/hermes/profiles/meteoratrader/scripts/market_watch.py` → `~/.hermes/profiles/meteoratrader/scripts/` and `deploy/hermes/profiles/shared/learning_watch.py` → each learning profile's `scripts/`. See `deploy/SETUP.md` for the full copy list.
 
 ## Important files
 - .hermes.md: project constitution and non-editable invariants.

@@ -729,6 +729,25 @@ def inventory_posture_record_status(packet, now):
     trends=load_json(Path('research/market_trends.json'), {})
     return 'falsified' if _inventory_invalidation_met(record, packet, trends if isinstance(trends, dict) else {}) else 'valid'
 
+def _inventory_alpha(packet, policy, external_state=True):
+    inv=(packet.get('derived') or {}).get('inventory') or {}
+    hype_share=inv.get('hype_share_pct'); gap_pct=inv.get('inventory_gap_pct')
+    ret_24h_pct=None
+    if external_state:
+        trends=load_json(Path('research/market_trends.json'), {})
+        if isinstance(trends, dict): ret_24h_pct=_trend_return(trends, 'ret_24h_pct')
+    positions=(packet.get('derived') or {}).get('positions') or []
+    fee_vel=sum(float(p.get('position_fee_velocity_usd_per_hour') or 0) for p in positions)
+    fee_offset_24h_usd=round(fee_vel*24, 2)
+    usdc=float(inv.get('usdc_exposure_usd') or 0)
+    equity=float(inv.get('hype_exposure_usd') or 0)+usdc
+    gap_usd=(equity*float(gap_pct)/100.0) if gap_pct is not None and equity>0 else None
+    exposure=max(usdc, gap_usd or 0.0)
+    drag=None
+    if ret_24h_pct is not None and exposure>0:
+        drag=round(exposure*max(float(ret_24h_pct), 0)/100.0, 2)
+    return {'hype_share_pct':hype_share,'inventory_gap_pct':gap_pct,'ret_24h_pct':ret_24h_pct,'underweight_alpha_drag_if_24h_return_repeats_usd':drag,'fee_offset_24h_usd':fee_offset_24h_usd}
+
 def track_fee_velocity_spike(fg, policy, now_ms_, state):
     state=dict(state) if isinstance(state,dict) else {}; changed=False
     ratio=policy.get('fee_velocity_growth_ratio',1.5); level=fg.get('fee_velocity_usd_per_hour'); change_pct=fg.get('fee_velocity_change_pct') or 0
@@ -782,7 +801,8 @@ def raw_reasons(packet, policy, limits, now=None, external_state=True):
         if hype_share is not None and equity >= min_equity and float(hype_share) < min_share and sources_ok and dis_ok and not d.get('pair_errors') and pending_ok:
             status=inventory_posture_record_status(packet, now)
             if status != 'valid':
-                reasons.append({'code':'inventory_below_band','severity':'medium','hype_share_pct':float(hype_share),'inventory_gap_pct':inv.get('inventory_gap_pct'),'record_status':status,'interval_seconds':int(policy.get('inventory_review_interval_seconds',21600) or 21600)})
+                alpha=_inventory_alpha(packet, policy, external_state=external_state)
+                reasons.append({'code':'inventory_below_band','severity':'medium','hype_share_pct':float(hype_share),'inventory_gap_pct':inv.get('inventory_gap_pct'),'record_status':status,'interval_seconds':int(policy.get('inventory_review_interval_seconds',21600) or 21600),**alpha})
     total_claimable=sum(float(p.get('claimable_fee_usd') or 0) for p in d.get('positions') or [])
     if 'claim_fees_due' in enabled and (d.get('positions') or []):
         min_claimable=float(policy.get('claim_min_claimable_usd',3.0) or 3.0)
@@ -921,7 +941,7 @@ def evaluate(packet, policy, limits, apply_cd=True, external_state=True):
     d=packet.get('derived') or {}; m=d.get('market') or {}; perp=m.get('perp') or {}; oi_hist=(d.get('short_history') or {}).get('open_interest') or []
     oi_change_pct=pct_change(oi_hist[-1], oi_hist[-2]) if len(oi_hist) >= 2 else None
     t=load_json(Path('research/market_trends.json'), {}) if external_state else {}; regime={'trend':(t.get('trend_regime_now') or {}).get('regime'),'vol':(t.get('volatility_regime_now') or {}).get('regime')} if external_state else None
-    wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'suppressed_by_healthy_book':suppressed_healthy,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'inventory':d.get('inventory'),'perp':{'funding_rate':perp.get('funding_rate'),'basis_bps':perp.get('basis_bps'),'oi_change_pct':oi_change_pct},'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
+    wake={'wakeAgent':bool(reasons),'reasons':reasons,'suppressed_by_cooldown':suppressed,'suppressed_by_healthy_book':suppressed_healthy,'evaluated_at_ms':now,'packet_ts_ms':packet.get('ts_ms'),'policy_error':packet.get('policy_error'),'compact_context':{'base_price_usd':d.get('base_price_usd'),'hype_price_usd':d.get('hype_price_usd'),'pair':d.get('pair'),'returns_bps':m.get('price_returns_bps'),'volume_growth_ratio':m.get('volume_growth_ratio'),'rsi':(m.get('rsi') or {}).get('current'),'macd_histogram_delta':(m.get('macd') or {}).get('histogram_delta'),'source_disagreement_bps':d.get('price_source_disagreement_bps'),'fee_generation':d.get('fee_generation'),'regime':regime,'inventory':d.get('inventory'),'inventory_alpha':_inventory_alpha(packet, policy, external_state=external_state),'perp':{'funding_rate':perp.get('funding_rate'),'basis_bps':perp.get('basis_bps'),'oi_change_pct':oi_change_pct},'positions':[{'position':p.get('position'),'pool':p.get('pool'),'out_of_range':p.get('out_of_range'),'inactive_at_active_bin':p.get('inactive_at_active_bin'),'active_liquidity_in_range':p.get('active_liquidity_in_range'),'edge_pct':p.get('edge_pct'),'activeLiquidityEdgePct':p.get('activeLiquidityEdgePct'),'value_usd':p.get('value_usd'),'claimable_fee_usd':p.get('claimable_fee_usd')} for p in (d.get('positions') or [])[:3]]}}
     if cooldown_state is not None: wake['_cooldown_state']=cooldown_state
     if registry_state is not None: wake['_invalidation_registry_state']=registry_state
     if wake_condition_state is not None and external_state: wake['_wake_condition_state']=wake_condition_state

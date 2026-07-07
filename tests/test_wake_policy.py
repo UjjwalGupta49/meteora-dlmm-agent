@@ -434,6 +434,49 @@ class WakePolicyTests(unittest.TestCase):
     def test_inventory_below_min_equity_silent(self):
         ev=self._inventory_eval(self._inventory_packet(hype_share_pct=60.0, equity_usd=199.99))
         self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+    def _write_market_trends(self, ret_24h_pct=5.0):
+        (mw.ROOT/'research').mkdir(exist_ok=True)
+        (mw.ROOT/'research/market_trends.json').write_text(json.dumps({'horizons':{'24h':{'price_return_pct':ret_24h_pct}}}))
+    def test_inventory_alpha_in_compact_context_when_underweight(self):
+        self._write_market_trends(5.0)
+        pkt=self._inventory_packet(hype_share_pct=60.0, equity_usd=1000.0)
+        pkt['derived']['positions']=[{'position':'P1','pool':'POOL','position_fee_velocity_usd_per_hour':0.5}]
+        ev=self._inventory_eval(pkt)
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertEqual(alpha['hype_share_pct'], 60.0)
+        self.assertEqual(alpha['inventory_gap_pct'], 40.0)
+        self.assertEqual(alpha['ret_24h_pct'], 5.0)
+        self.assertEqual(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'], 20.0)
+        self.assertEqual(alpha['fee_offset_24h_usd'], 12.0)
+    def test_inventory_below_band_wake_includes_alpha_fields(self):
+        self._write_market_trends(8.0)
+        ev=self._inventory_eval(self._inventory_packet())
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['ret_24h_pct'], 8.0)
+        self.assertEqual(reasons[0]['underweight_alpha_drag_if_24h_return_repeats_usd'], 32.0)
+        self.assertEqual(reasons[0]['fee_offset_24h_usd'], 0.0)
+    def test_inventory_valid_posture_silences_wake_but_alpha_stays_in_context(self):
+        self._write_market_trends(10.0)
+        self._write_inventory_posture()
+        ev=self._inventory_eval(self._inventory_packet())
+        self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertEqual(alpha['ret_24h_pct'], 10.0)
+        self.assertEqual(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'], 40.0)
+    def test_inventory_alpha_null_ret_when_trends_missing(self):
+        ev=self._inventory_eval(self._inventory_packet())
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertIsNone(alpha['ret_24h_pct'])
+        self.assertIsNone(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'])
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertIsNone(reasons[0]['ret_24h_pct'])
+    def test_inventory_alpha_zero_drag_on_negative_return(self):
+        self._write_market_trends(-6.0)
+        ev=self._inventory_eval(self._inventory_packet())
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertEqual(alpha['ret_24h_pct'], -6.0)
+        self.assertEqual(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'], 0.0)
     def test_idle_wallet_capital_removed(self):
         self.assertNotIn('idle_wallet_capital', mw.IMPLEMENTED_CONDITIONS)
         with self.assertRaisesRegex(ValueError, 'unknown enabled conditions'):

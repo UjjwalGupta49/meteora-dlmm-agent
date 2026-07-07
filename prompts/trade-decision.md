@@ -27,8 +27,8 @@ Hard checks before any live action:
 
 Structure playbook (evidence, not authority):
 - Two-sided entries need chop evidence: low `structure_regime_now.trend_efficiency_*` / `suits_two_sided=true` plus `volatility_regime_now` width candidates; in a high-efficiency positive grind, two-sided sells the winner, so prefer hold or an ask ladder.
-- Uptrend: `one_sided_hype_ask_lp` ladder strictly above price keeps full HYPE beta below range and earns fees selling strength; skip strong breakout momentum (`trend_regime_now.regime=up` with high efficiency) and hold instead.
-- Ask-ladder constraints: use at most ~40% of wallet HYPE inventory; after a fill, re-arm higher only with a fresh journaled thesis; underexplored (0 graded trials), so first cohort is reduced-size inside the exploration budget.
+- Uptrend: `one_sided_hype_ask_lp` ladder strictly above the active bin keeps full HYPE beta below range and earns fees selling strength; skip strong breakout momentum (`trend_regime_now.regime=up` with high `structure_regime_now.trend_efficiency`) and hold HYPE instead.
+- Ask-ladder constraints (registry `one_sided_hype_ask_lp`): <=40% of wallet HYPE inventory; first cohort reduced-size inside the exploration budget; after a fill, re-arm higher only with a fresh journaled thesis; grade vs holding HYPE, not fees-only.
 - Trend `down`: one-sided USDC bid only with stabilization evidence; otherwise hold/no_action.
 - In strength, avoid opening fresh one-sided USDC bids unless there is separate stabilization/reversal evidence.
 - The regime label never overrides executor gates, source/pending/emergency checks, sizing caps, simulation, or invalidation discipline.
@@ -45,7 +45,7 @@ Active portfolio review wake (`active_portfolio_review`):
 Inventory band wake (`inventory_below_band`):
 - The book is below the configured HYPE-share floor, which is an active short-HYPE bet without a valid standing thesis.
 - Respond by either restoring exposure toward the band through the right structure choice, or journal the deliberate underweight via `python3 scripts/journal.py inventory_posture --json '{...}'` with reason, review_at_ms, target_hype_share_pct, and a falsifiable invalidation.
-- Idle HYPE never nags; a valid posture record is silence. Matching the benchmark in a fall is neutral — the record exists so deliberate underweights are graded, not forbidden.
+- Idle HYPE never nags; a valid posture record is silence. Check `compact_context.inventory_alpha` for benchmark drag vs fee offset when underweight — deliberate underweights are graded, not forbidden.
 
 Capital posture (see .hermes.md doctrine):
 - Pick the highest-expected-value action among enter/add/manage/claim/hold-cash/hold-token.
