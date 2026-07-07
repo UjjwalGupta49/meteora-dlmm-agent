@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Alpha scoreboard: two north-star judgment metrics for trader and reflection.
 
-Computes pnl_vs_hold_hype and owned-position 24h fee/TVL yield from the latest
-market packet, equity baseline, and equity curve. Everything else is diagnostic.
+Computes pnl_vs_hold_hype and owned/best-available 24h Fee/TVL tables from
+the latest market packet, equity baseline, and equity curve. Everything else is diagnostic.
 Missing inputs produce nulls; never crashes a fresh clone.
 """
 from __future__ import annotations
