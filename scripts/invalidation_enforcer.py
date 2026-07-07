@@ -211,30 +211,39 @@ def price_leg_due(
         pool = entry.get('pool') or open_row.get('pool')
         if not pool:
             continue
-        pos_state = state.setdefault(position, {})
-        if not isinstance(pos_state, dict):
-            pos_state = state[position] = {}
+        def _pos_state():
+            got = state.setdefault(position, {})
+            if not isinstance(got, dict):
+                got = state[position] = {}
+            return got
 
         stop_pct = entry.get('net_pnl_stop_pct')
         if stop_pct is not None:
             stop_pct = _as_float(stop_pct)
             ledger = ledger_by_position.get(position)
-            deployed = _as_float((ledger or {}).get('deployed_usd'))
-            if deployed is None:
-                deployed = _as_float((ledger or {}).get('entry_value_usd'))
+            deployed = _as_float((ledger or {}).get('entry_value_usd'))
             if not ledger or deployed is None or deployed <= 0:
-                pos_state.pop('net_pnl_breach_since_ms', None)
-                _notify_price_leg_unevaluable(notify_fn, position, 'missing ledger row or nonpositive deployed_usd')
+                _pos_state().pop('net_pnl_breach_since_ms', None)
+                _notify_price_leg_unevaluable(notify_fn, position, 'missing ledger row or nonpositive entry_value_usd')
             else:
                 value = _as_float(open_row.get('value_usd'))
                 claimable = _as_float(open_row.get('claimable_fee_usd')) or 0.0
                 fees = _as_float(ledger.get('fees_observed_usd')) or 0.0
-                if value is not None:
+                if value is None or value <= 0:
+                    # A fresh-looking row with value 0 is a price-feed outage signature,
+                    # not a real -100%: closing on it would liquidate a healthy position.
+                    # OOR/velocity legs still protect a genuinely dead position.
+                    _pos_state().pop('net_pnl_breach_since_ms', None)
+                    _notify_price_leg_unevaluable(notify_fn, position, 'missing_or_nonpositive_value_usd')
+                else:
+                    # fees_observed_usd already accrues observed claimable deltas, so adding
+                    # live claimable slightly OVERSTATES PnL (stop fires marginally late).
+                    # Spec-sanctioned; do not "fix" toward firing earlier without evidence.
                     net_pnl_pct = (value + claimable + fees - deployed) / deployed * 100.0
                     if stop_pct is not None and net_pnl_pct <= stop_pct:
-                        since_ms = pos_state.get('net_pnl_breach_since_ms')
+                        since_ms = _pos_state().get('net_pnl_breach_since_ms')
                         if not isinstance(since_ms, int):
-                            pos_state['net_pnl_breach_since_ms'] = now_ms
+                            _pos_state()['net_pnl_breach_since_ms'] = now_ms
                         elif now_ms - since_ms >= NET_PNL_CONFIRM_MS:
                             item = {
                                 'position': position,
@@ -248,13 +257,13 @@ def price_leg_due(
                             if attempt_key(item) not in attempts:
                                 due.append(item)
                     else:
-                        pos_state.pop('net_pnl_breach_since_ms', None)
+                        _pos_state().pop('net_pnl_breach_since_ms', None)
 
         if entry.get('close_on_full_fill_below'):
             if _full_fill_below(open_row):
-                since_ms = pos_state.get('below_since_ms')
+                since_ms = _pos_state().get('below_since_ms')
                 if not isinstance(since_ms, int):
-                    pos_state['below_since_ms'] = now_ms
+                    _pos_state()['below_since_ms'] = now_ms
                     continue
                 if now_ms - since_ms >= FULL_FILL_BELOW_DWELL_MS:
                     item = {
@@ -268,10 +277,10 @@ def price_leg_due(
                     if attempt_key(item) not in attempts:
                         due.append(item)
             else:
-                pos_state.pop('below_since_ms', None)
+                _pos_state().pop('below_since_ms', None)
 
     for position in list(state):
-        if position not in registry or position not in open_by_position:
+        if position not in registry or position not in open_by_position or state.get(position) == {}:
             state.pop(position, None)
     return due
 
@@ -416,6 +425,8 @@ def main() -> int:
     decisions = read_jsonl_tail(ROOT / 'logs' / 'decisions.jsonl', 200)
     ledger_rows = read_jsonl_tail(ROOT / 'history' / 'position_ledger.jsonl', 500)
     price_state = load_json(PRICE_LEG_STATE_PATH, {})
+    if not isinstance(price_state, dict):
+        price_state = {}
     attempts = load_json(ATTEMPTS_PATH, {})
     if not isinstance(attempts, dict):
         attempts = {}
@@ -462,10 +473,14 @@ def main() -> int:
             'net_pnl_stop': 'net PnL stop',
             'full_fill_below': 'full-fill below range',
         }.get(item.get('reason'), 'economically OOR')
+        threshold_label = (
+            f"{item['threshold']:.1f}%" if item.get('reason') == 'net_pnl_stop'
+            else f"{item['threshold']:.1f}h"
+        )
         notify(
             'invalidation_enforced',
             f"Position {item['position'][:8]}... deterministic close attempted after "
-            f"{item['hours']:.1f}h {reason_label} (threshold {item['threshold']:.1f}h), rc={returncode}.",
+            f"{item['hours']:.1f}h {reason_label} (threshold {threshold_label}), rc={returncode}.",
             f"invalidation_enforced:{item['position']}",
             6 * 3600,
         )

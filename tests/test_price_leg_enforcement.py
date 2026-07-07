@@ -48,7 +48,9 @@ class PriceLegEnforcementTests(unittest.TestCase):
         self.assertAlmostEqual(due[0]['net_pnl_pct'], -13.3333333333)
 
         reg['POS']['net_pnl_stop_pct'] = -15.0
-        self.assertEqual(price_leg_due(reg, [open_pos()], ledger, {}, NOW, CFG), [])
+        no_breach_state = {}
+        self.assertEqual(price_leg_due(reg, [open_pos()], ledger, no_breach_state, NOW, CFG), [])
+        self.assertNotIn('net_pnl_breach_since_ms', no_breach_state.get('POS', {}))
 
     def test_single_glitch_observation_clears_without_firing(self):
         reg = {'POS': {'pool': 'POOL', 'net_pnl_stop_pct': -10.0}}
@@ -124,7 +126,7 @@ class PriceLegEnforcementTests(unittest.TestCase):
             ),
             [],
         )
-        self.assertEqual(state, {'POS': {}})
+        self.assertEqual(state, {})  # empty entries are purged
 
     def test_attempt_dedup_suppresses_same_breach_window(self):
         since = NOW - 1

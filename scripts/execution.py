@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -1085,8 +1086,10 @@ def add_enter_arguments(parser):
 
 
 def validate_price_leg_args(args):
-    if args.net_pnl_stop_pct is not None and args.net_pnl_stop_pct >= 0:
-        raise RuntimeError("net_pnl_stop_pct_must_be_negative")
+    if args.net_pnl_stop_pct is not None:
+        value = args.net_pnl_stop_pct
+        if not math.isfinite(value) or value >= 0:
+            raise RuntimeError("net_pnl_stop_pct_must_be_negative")
 
 
 def prepare_rebalance_resume(intent_id, submit):
