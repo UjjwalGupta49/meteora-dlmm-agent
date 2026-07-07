@@ -340,7 +340,9 @@ def _noncore_position_pools(authoritative_positions, allowed_mints):
         if not isinstance(pos, dict): continue
         pool=pos.get('pool')
         token_x=pos.get('tokenXMint') or ((pos.get('tokenX') or {}).get('mint') if isinstance(pos.get('tokenX'), dict) else None)
-        if pool and token_x and token_x not in allowed_mints and pool not in out:
+        token_y=pos.get('tokenYMint') or ((pos.get('tokenY') or {}).get('mint') if isinstance(pos.get('tokenY'), dict) else None)
+        noncore=(token_x and token_x not in allowed_mints) or (token_y and token_y not in allowed_mints)
+        if pool and noncore and pool not in out:
             out.append(pool)
     return out
 
@@ -426,8 +428,8 @@ def ui(raw, decimals):
 def pair_ok(pool): return {pool.get('tokenX',{}).get('mint'), pool.get('tokenY',{}).get('mint')} == {BASE, QUOTE}
 
 def supported_pool(pool):
-    mints={pool.get('tokenX',{}).get('mint'), pool.get('tokenY',{}).get('mint')}
-    return QUOTE in mints and None not in mints
+    tx=pool.get('tokenX',{}).get('mint'); ty=pool.get('tokenY',{}).get('mint')
+    return ty == QUOTE and tx is not None
 
 def _position_pools(rows):
     return {p.get('pool') for p in (rows or []) if isinstance(p, dict) and p.get('pool')}
@@ -538,6 +540,9 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
         active_price=_float(active_bin.get('price'), None)
         if non_core and ok and (active_price is None or active_price <= 0):
             pair_errors.append({'pool':pool.get('pool'),'error':'missing_active_bin_price','non_core':True})
+        if non_core and ok and (tx.get('decimals') is None or ty.get('decimals') is None):
+            pair_errors.append({'pool':pool.get('pool'),'error':'missing_mint_decimals','non_core':True})
+            ok=False
         reserve_x=(pool.get('reserves') or {}).get('xAmount') or {}; reserve_y=(pool.get('reserves') or {}).get('yAmount') or {}
         prices=pool_token_prices(pool, base_price)
         tvl=(ui(reserve_x.get('raw'), tx.get('decimals')) * (prices.get(tx.get('mint')) or 0)) + (ui(reserve_y.get('raw'), ty.get('decimals')) * (prices.get(ty.get('mint')) or 0))
@@ -558,6 +563,9 @@ def enrich_meteora(sources, base_price, authoritative_positions, complete_owner_
         pools.append({'pool':pool.get('pool'),'pair_ok':ok,'non_core':non_core,'tokenX':tx,'tokenY':ty,'binStep':pool.get('binStep'),'activeBin':pool.get('activeBin'),'tvl_usd':tvl,'active_bin_depth_usd':active_bin_depth_usd,'feeInfo':fee_info,'dynamicFee':pool.get('dynamicFee'),'pool_market':market,'estimated_lp_fee_rate':lp_fee_rate,'fee_velocity_m5_usd_per_hour':fee_velocity_m5_usd_per_hour,'fee_velocity_h1_usd_per_hour':fee_velocity_h1_usd_per_hour,'fee_velocity_usd_per_hour':fee_velocity_usd_per_hour,'fee_per_dollar_per_hour':(fee_velocity_usd_per_hour / tvl) if fee_velocity_usd_per_hour is not None and tvl and tvl > 0 else None,'fee_apr_estimate':fee_apr_estimate})
         if not ok: continue
         for pos in pool.get('positions') or []:
+            if non_core and pos.get('error'):
+                pair_errors.append({'pool':pool.get('pool'),'error':'position_read_error','non_core':True})
+                continue
             lb=pos.get('lowerBinId'); ub=pos.get('upperBinId')
             state=active_liquidity_state(pos, active, lb, ub)
             bin_step=_float(pool.get('binStep')); edge_pct=min(active-lb, ub-active)/(ub-lb)*100 if state['formally_in_range'] and ub>lb else None; edge_distance_bps=min(active-lb, ub-active)*bin_step if state['formally_in_range'] and ub>lb and bin_step else None

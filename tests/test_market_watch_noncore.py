@@ -267,5 +267,38 @@ class MarketWatchNonCoreTests(unittest.TestCase):
                 self.assertIn(code, {r["code"] for r in wake["reasons"]})
 
 
+    def test_noncore_position_read_error_blocks_sync_and_no_spurious_close(self):
+        # A held non-core pool whose position read fails must produce a tagged
+        # pair error (protected-set gate then blocks sync) and must not emit a
+        # close event for the still-live position.
+        from scripts import market_watch as mw
+        pool_row = {
+            '_non_core_pool': True,
+            'pool': 'NCPOOL11111111111111111111111111111111111111'[:44],
+            'tokenX': {'mint': 'NCMINT', 'decimals': 9},
+            'tokenY': {'mint': mw.QUOTE, 'decimals': 6},
+            'activeBin': {'binId': 5, 'price': '2.0', 'xAmount': '0', 'yAmount': '0'},
+            'reserves': {'xAmount': {'raw': '0'}, 'yAmount': {'raw': '0'}},
+            'positions': [{'error': 'rpc_read_failed', 'publicKey': 'NCPOS'}],
+            'ts_ms': 1,
+        }
+        authoritative = [{'pool': pool_row['pool'], 'position': 'NCPOS', 'tokenXMint': 'NCMINT'}]
+        sources = {'meteora': {'data': [pool_row]}, 'pool_market': {'data': {}}}
+        pools, positions, closed, pair_errors, close_ids = mw.enrich_meteora(
+            sources, 70.0, authoritative, True)
+        tagged = [e for e in pair_errors if e.get('non_core') and e.get('error') == 'position_read_error']
+        self.assertEqual(len(tagged), 1)
+        self.assertEqual([p for p in positions if p.get('pool') == pool_row['pool']], [])
+        self.assertEqual(closed, [])
+        self.assertNotEqual(mw.core_pair_errors({'pair_errors': pair_errors,
+                                                 'authoritative_positions': authoritative,
+                                                 'positions': positions}), [])
+
+    def test_noncore_pool_with_usdc_as_token_x_not_supported(self):
+        from scripts import market_watch as mw
+        self.assertFalse(mw.supported_pool({'tokenX': {'mint': mw.QUOTE}, 'tokenY': {'mint': 'OTHER'}}))
+        self.assertTrue(mw.supported_pool({'tokenX': {'mint': 'OTHER'}, 'tokenY': {'mint': mw.QUOTE}}))
+
+
 if __name__ == "__main__":
     unittest.main()
