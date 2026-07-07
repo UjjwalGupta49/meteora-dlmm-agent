@@ -1,502 +1,507 @@
 {
- "change_control": {
-  "live_submit_permission": "never_granted_by_strategy_registry",
-  "may_edit_profiles": [
-   "meteoraresearch",
-   "meteoralab",
-   "meteorareflect"
-  ],
-  "safety_invariants": [
-   "Core pair HYPE/USDC; non-core Meteora DLMM entries only via the token_safety gate and max_noncore_allocation_pct in config/trading_limits.json; SOL only retained for gas reserve",
-   "no emergency stop",
-   "fresh coherent Binance USD-M HYPEUSDT/Jupiter quote/Meteora/RPC data; do not use Binance HYPER as HYPE proxy",
-   "source disagreement within config/trading_limits.json",
-   "no unresolved pending transaction on the SAME position/operation before touching it; unrelated pendings (including manual_review_required) do not block other positions or new entries",
-   "max_usd_per_position enforced by executor",
-   "simulation and confirmation required for live execution",
-   "explicit --submit required and config allow_submit must be true"
-  ],
-  "trader_use": "live_trading_learning_entries_and_position_management"
- },
- "description": "Machine-editable Meteora HYPE/USDC strategy registry. Research/lab/reflection agents may propose or edit strategies here; trader treats them as advisory unless executor safety gates pass.",
- "recommendation_schema": {
-  "allowed_actions": [
-   "consider_enter",
-   "avoid_entry",
-   "monitor_only"
-  ],
-  "allowed_status": [
-   "active",
-   "expired",
-   "rejected",
-   "superseded",
-   "research_only"
-  ],
-  "notes": "Recommendations are not trade instructions. Trader may consider active non-expired consider_enter rows but must independently validate and execute through scripts/execution.py.",
-  "path": "research/trade_recommendations.jsonl",
-  "required_fields": [
-   "id",
-   "status",
-   "strategy_id",
-   "recommended_action",
-   "pair",
-   "pool",
-   "confidence",
-   "max_usd",
-   "evidence",
-   "risk_notes",
-   "expires_at_ms"
-  ]
- },
- "schema_version": 1,
- "strategies": [
-  {
-   "behavior": [
-    "enter_when_flat_or_when_adding_exposure_is_justified",
-    "use_up_to_configured_250_per_position_cap",
-    "multiple_positions_allowed_when_each_passes_gates",
-    "entry_must_clear_expected_costs_per_hermes_doctrine",
-    "do_not_block_adds_because_another_position_is_open"
-   ],
-   "display_name": "Low-criteria live LP (learning)",
-   "enabled": true,
-   "entry_lens": "learning_probe_when_flat_and_hard_gates_clean",
-   "exit_learning_policy": "Let normal watcher/reflection learn from range/fee outcome; close/rebalance if executor/range-risk gates later indicate it.",
-   "id": "low_criteria_probe_lp",
-   "inventory_policy": {
-    "avoid_forcing_swap_when": [
-     "Jupiter quote unavailable or unattractive",
-     "price impact or slippage too high",
-     "market moving sharply against intended inventory",
-     "SOL reserve or transaction sequencing risk outweighs benefit",
-     "existing wallet inventory already expresses desired side"
+  "change_control": {
+    "live_submit_permission": "never_granted_by_strategy_registry",
+    "may_edit_profiles": [
+      "meteoraresearch",
+      "meteoralab",
+      "meteorareflect"
     ],
-    "decision_requirement": "Before enter/rebalance_add, explicitly compare one-sided edge entry versus direct Jupiter-assisted two-sided inventory. Prefer two-sided when quote quality, price impact, SOL reserve, and market context are acceptable. Single-sided entries remain allowed only with an explicit directional thesis and active-liquidity edge-risk rationale. Do not add a separate Jupiter simulation step; Jupiter quote/order is the swap gate.",
-    "invalidation_requirement": "Every entry/rebalance must record an invalidation trigger in the decision log (e.g. economically_out_of_range for more than 2h, or price beyond a stated level). At every wake, open positions are checked against their triggers before new exposure is considered. One-sided entries additionally record directional thesis and why they beat the two-sided Jupiter-assisted alternative.",
-    "jupiter_swap_allowed": true,
-    "mode": "nudge_balanced_not_forced",
-    "one_sided_allowed": true,
-    "preferred_entry_inventory": "consider_two_sided_before_single_sided_edge_bet",
-    "single_sided_decision_requirement": "If choosing totalXAmount=0 or totalYAmount=0, explicitly treat it as an edge/directional bet. Record the expected price direction, why a one-sided edge position is better than a two-sided Jupiter-shaped entry, and how quickly the active bin could leave the owned-liquidity span.",
-    "single_sided_edge_rule": "Single-sided DLMM entries are edge/directional bets: with only USDC or only HYPE, owned liquidity is concentrated on one side of the formal range, so the active price is effectively at/near the owned-liquidity edge and can become economically inactive after only a small move. Use single-sided only when intentionally expressing a directional expectation or when Jupiter-balanced inventory is unattractive; otherwise consider direct Jupiter-assisted two-sided inventory. One-sided remains allowed, but the decision must state expected direction, active-bin/owned-liquidity edge risk, and why unused-liquidity risk is acceptable."
-   },
-   "negative_evidence": [
-    "emergency stop present",
-    "stale packet or source disagreement above configured limit",
-    "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
-    "position sync unknown before exposure increase",
-    "SOL reserve would fall below 0.25",
-    "executor simulation/build failure"
-   ],
-   "objective": "Enter and manage HYPE/USDC DLMM positions with permissive entry criteria while hard safety gates stay strict. Bootstrap phase is over; live trading may include multiple concurrent positions up to the configured per-position cap.",
-   "positive_evidence": [
-    {
-     "field": "open_positions",
-     "operator": "==",
-     "value": 0,
-     "weight": 2
-    },
-    {
-     "field": "pending_transactions",
-     "operator": "==",
-     "value": 0,
-     "weight": 2
-    },
-    {
-     "field": "fee_velocity_usd_per_hour",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    },
-    {
-     "field": "source_disagreement_bps",
-     "operator": "<=",
-     "value_from_limits": "max_source_price_disagreement_bps",
-     "weight": 1
-    },
-    {
-     "field": "sol_reserve_ok",
-     "operator": "==",
-     "value": true,
-     "weight": 2
-    }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
-    "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
-    "notes": "Choose wallet-fundable amounts up to $250 per position. One-sided USDC/HYPE entries are allowed. If a neutral or target inventory mix is desired, the agent may first use Jupiter swap capability for the same HYPE/USDC mints, then enter with the resulting wallet-fundable amounts. Do not force swaps; decide explicitly. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
-    "price_range_pct_allowed": {
-     "max": 7.0,
-     "min": 0.1
-    },
-    "strategy_type": "SpotBalanced",
-    "style": "adaptive_concentrated_learning_probe_near_active_bin",
-    "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
-   },
-   "sizing": {
-    "default_max_usd": 250,
-    "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-    "note": "Live trading: $250 per-position cap only. Multiple active positions allowed unless max_total_exposure_usd is configured. Do not treat an existing position as a reason to forbid new entries."
-   },
-   "thesis": "The agent learns from live market feedback by trading, not by staying flat. Additional positions on distinct opportunities are allowed when each passes executor gates.",
-   "version": 1
-  },
-  {
-   "behavior_notes": "Multiple concurrent positions allowed when each candidate passes gates.",
-   "enabled": false,
-   "entry_lens": "permissive_momentum_or_fee_probe",
-   "evaluation_notes": [
-    "loosened bootstrap mode: positive pool fee velocity with clean hard gates is enough for a small probe; do not wait for perfect CEX volume/RSI/MACD alignment",
-    "open-exposure add decisions require distinct opportunity or stabilization; high pool m5 fee velocity alone is monitor context when indicators deteriorate or positions approach range edge"
-   ],
-   "id": "momentum_fee_lp",
-   "inventory_policy": {
-    "avoid_forcing_swap_when": [
-     "Jupiter quote unavailable or unattractive",
-     "price impact or slippage too high",
-     "market moving sharply against intended inventory",
-     "SOL reserve or transaction sequencing risk outweighs benefit",
-     "existing wallet inventory already expresses desired side"
+    "safety_invariants": [
+      "Core pair HYPE/USDC; non-core Meteora DLMM entries only via the token_safety gate and max_noncore_allocation_pct in config/trading_limits.json; SOL only retained for gas reserve",
+      "no emergency stop",
+      "fresh coherent Binance USD-M HYPEUSDT/Jupiter quote/Meteora/RPC data; do not use Binance HYPER as HYPE proxy",
+      "source disagreement within config/trading_limits.json",
+      "no unresolved pending transaction on the SAME position/operation before touching it; unrelated pendings (including manual_review_required) do not block other positions or new entries",
+      "max_usd_per_position enforced by executor",
+      "simulation and confirmation required for live execution",
+      "explicit --submit required and config allow_submit must be true"
     ],
-    "decision_requirement": "Before enter/rebalance_add, explicitly compare one-sided edge entry versus direct Jupiter-assisted two-sided inventory. Prefer two-sided when quote quality, price impact, SOL reserve, and market context are acceptable. Single-sided entries remain allowed only with an explicit directional thesis and active-liquidity edge-risk rationale. Do not add a separate Jupiter simulation step; Jupiter quote/order is the swap gate.",
-    "invalidation_requirement": "Every entry/rebalance must record an invalidation trigger in the decision log (e.g. economically_out_of_range for more than 2h, or price beyond a stated level). At every wake, open positions are checked against their triggers before new exposure is considered. One-sided entries additionally record directional thesis and why they beat the two-sided Jupiter-assisted alternative.",
-    "jupiter_swap_allowed": true,
-    "mode": "nudge_balanced_not_forced",
-    "one_sided_allowed": true,
-    "preferred_entry_inventory": "consider_two_sided_before_single_sided_edge_bet",
-    "single_sided_decision_requirement": "If choosing totalXAmount=0 or totalYAmount=0, explicitly treat it as an edge/directional bet. Record the expected price direction, why a one-sided edge position is better than a two-sided Jupiter-shaped entry, and how quickly the active bin could leave the owned-liquidity span.",
-    "single_sided_edge_rule": "Single-sided DLMM entries are edge/directional bets: with only USDC or only HYPE, owned liquidity is concentrated on one side of the formal range, so the active price is effectively at/near the owned-liquidity edge and can become economically inactive after only a small move. Use single-sided only when intentionally expressing a directional expectation or when Jupiter-balanced inventory is unattractive; otherwise consider direct Jupiter-assisted two-sided inventory. One-sided remains allowed, but the decision must state expected direction, active-bin/owned-liquidity edge risk, and why unused-liquidity risk is acceptable."
-   },
-   "negative_evidence": [
-    "rapid one-way price movement through likely range",
-    "weak or absent volume/fee evidence",
-    "stale/disagreeing sources",
-    "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
-    "volume_usd_1h elevated while latest 5m volume is far below recent pace and fee_velocity_usd_per_hour <= 0",
-    "existing exposure open while CEX momentum is falling/RSI weak or rolling over/MACD deteriorating; do not add solely from pool fee spike until stabilization or persistent position-level fee capture confirms edge"
-   ],
-   "objective": "Enter HYPE/USDC DLMM liquidity when market participation and fee opportunity justify range exposure during stable or constructive momentum.",
-   "positive_evidence": [
-    {
-     "field": "volume_growth_ratio",
-     "operator": ">=",
-     "value": 1.0,
-     "weight": 1
-    },
-    {
-     "field": "fee_velocity_usd_per_hour",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    },
-    {
-     "field": "source_disagreement_bps",
-     "operator": "<=",
-     "value_from_limits": "max_source_price_disagreement_bps",
-     "weight": 1
-    },
-    {
-     "field": "rsi",
-     "operator": "between",
-     "value": [
-      45,
-      65
-     ],
-     "weight": 1
-    }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
-    "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
-    "notes": "Prefer enough width to avoid immediate out-of-range churn; exact bins must come from live Meteora pool state. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
-    "price_range_pct_allowed": {
-     "max": 7.0,
-     "min": 0.1
-    },
-    "style": "moderate_width_centered_near_active_bin",
-    "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
-   },
-   "retired_reason": "scorecard 2026-07-03: n=3 closed, 0% avg active-at-bin \u2014 pool fee spikes did not convert to position earnings",
-   "sizing": {
-    "default_max_usd": 250,
-    "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-    "note": "No lower strategy cap; executor enforces $250 per-position cap."
-   },
-   "status": "retired",
-   "thesis": "Fees can compensate LP directional/range risk when volume/fee velocity is improving and price action is not one-way adverse.",
-   "version": 3
+    "trader_use": "live_trading_learning_entries_and_position_management"
   },
-  {
-   "behavior_notes": "Multiple concurrent positions allowed when each candidate passes gates.",
-   "enabled": true,
-   "entry_lens": "permissive_dip_probe_with_clean_hard_gates",
-   "evaluation_notes": [
-    "loosened bootstrap mode: controlled weakness is acceptable for a tiny wide probe when hard safety gates are clean"
-   ],
-   "id": "mean_reversion_dip_lp",
-   "inventory_policy": {
-    "avoid_forcing_swap_when": [
-     "Jupiter quote unavailable or unattractive",
-     "price impact or slippage too high",
-     "market moving sharply against intended inventory",
-     "SOL reserve or transaction sequencing risk outweighs benefit",
-     "existing wallet inventory already expresses desired side"
+  "description": "Machine-editable Meteora strategy registry (core pair HYPE/USDC + gated non-core). Research/lab/reflection agents may propose or edit strategies here; trader treats them as advisory unless executor safety gates pass.",
+  "recommendation_schema": {
+    "allowed_actions": [
+      "consider_enter",
+      "avoid_entry",
+      "monitor_only"
     ],
-    "decision_requirement": "Before enter/rebalance_add, explicitly compare one-sided edge entry versus direct Jupiter-assisted two-sided inventory. Prefer two-sided when quote quality, price impact, SOL reserve, and market context are acceptable. Single-sided entries remain allowed only with an explicit directional thesis and active-liquidity edge-risk rationale. Do not add a separate Jupiter simulation step; Jupiter quote/order is the swap gate.",
-    "invalidation_requirement": "Every entry/rebalance must record an invalidation trigger in the decision log (e.g. economically_out_of_range for more than 2h, or price beyond a stated level). At every wake, open positions are checked against their triggers before new exposure is considered. One-sided entries additionally record directional thesis and why they beat the two-sided Jupiter-assisted alternative.",
-    "jupiter_swap_allowed": true,
-    "mode": "nudge_balanced_not_forced",
-    "one_sided_allowed": true,
-    "preferred_entry_inventory": "consider_two_sided_before_single_sided_edge_bet",
-    "single_sided_decision_requirement": "If choosing totalXAmount=0 or totalYAmount=0, explicitly treat it as an edge/directional bet. Record the expected price direction, why a one-sided edge position is better than a two-sided Jupiter-shaped entry, and how quickly the active bin could leave the owned-liquidity span.",
-    "single_sided_edge_rule": "Single-sided DLMM entries are edge/directional bets: with only USDC or only HYPE, owned liquidity is concentrated on one side of the formal range, so the active price is effectively at/near the owned-liquidity edge and can become economically inactive after only a small move. Use single-sided only when intentionally expressing a directional expectation or when Jupiter-balanced inventory is unattractive; otherwise consider direct Jupiter-assisted two-sided inventory. One-sided remains allowed, but the decision must state expected direction, active-bin/owned-liquidity edge risk, and why unused-liquidity risk is acceptable."
-   },
-   "negative_evidence": [
-    "accelerating selloff with no stabilization",
-    "RSI weak and still falling without MACD improvement",
-    "dead volume and no fee opportunity",
-    "range would likely become inactive quickly",
-    "volume_usd_1h elevated while latest 5m volume is far below recent pace and fee_velocity_usd_per_hour <= 0"
-   ],
-   "objective": "Consider small/wide HYPE/USDC DLMM entry after a controlled drawdown when selling pressure appears to decelerate.",
-   "positive_evidence": [
-    {
-     "field": "return_1h_bps",
-     "operator": "<",
-     "value": 0,
-     "weight": 1
-    },
-    {
-     "field": "rsi",
-     "operator": "<=",
-     "value": 45,
-     "weight": 1
-    },
-    {
-     "field": "macd_histogram_delta",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    },
-    {
-     "field": "return_5m_bps",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    },
-    {
-     "field": "source_disagreement_bps",
-     "operator": "<=",
-     "value_from_limits": "max_source_price_disagreement_bps",
-     "weight": 1
-    }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
-    "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
-    "notes": "If used, prefer smaller size and wider range than momentum entries because thesis accepts recent weakness. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
-    "price_range_pct_allowed": {
-     "max": 7.0,
-     "min": 0.1
-    },
-    "style": "small_size_wider_downside_tolerant_range",
-    "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
-   },
-   "sizing": {
-    "default_max_usd": 250,
-    "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-    "note": "No lower strategy cap; executor enforces $250 per-position cap."
-   },
-   "thesis": "A negative recent return is not automatically bad. It can be an entry setup if evidence suggests stabilization and range economics are acceptable.",
-   "version": 2
+    "allowed_status": [
+      "active",
+      "expired",
+      "rejected",
+      "superseded",
+      "research_only"
+    ],
+    "notes": "Recommendations are not trade instructions. Trader may consider active non-expired consider_enter rows but must independently validate and execute through scripts/execution.py.",
+    "path": "research/trade_recommendations.jsonl",
+    "required_fields": [
+      "id",
+      "status",
+      "strategy_id",
+      "recommended_action",
+      "pair",
+      "pool",
+      "confidence",
+      "max_usd",
+      "evidence",
+      "risk_notes",
+      "expires_at_ms"
+    ]
   },
-  {
-   "behavior": [
-    "shape_inventory_toward_50_50_via_jupiter_when_quote_quality_acceptable",
-    "width_from_market_trends_volatility_regime_evidence",
-    "record_strategy_id_side_radius_and_invalidation_in_decision_log"
-   ],
-   "display_name": "Two-sided Spot LP (coverage candidate)",
-   "enabled": true,
-   "entry_lens": "balanced_spot_when_no_strong_trend_and_gates_clean",
-   "exit_learning_policy": "Invalidation: economically OOR > 2h, or vol regime jumps above the width the entry was sized for. Grade in scorecard by strategy_id.",
-   "id": "two_sided_spot_lp",
-   "negative_evidence": [
-    "emergency stop present",
-    "stale packet or source disagreement above configured limit",
-    "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
-    "position sync unknown before exposure increase",
-    "SOL reserve would fall below 0.25",
-    "executor simulation/build failure",
-    "strong one-way trend across 1h/6h/24h horizons"
-   ],
-   "objective": "Neutral fee capture around active bin with Jupiter-balanced inventory; exists to answer the one-sided-vs-two-sided question with real outcomes.",
-   "positive_evidence": [
+  "schema_version": 1,
+  "strategies": [
     {
-     "field": "source_disagreement_bps",
-     "operator": "<=",
-     "value_from_limits": "max_source_price_disagreement_bps",
-     "weight": 1
+      "behavior": [
+        "enter_when_flat_or_when_adding_exposure_is_justified",
+        "use_up_to_configured_250_per_position_cap",
+        "multiple_positions_allowed_when_each_passes_gates",
+        "entry_must_clear_expected_costs_per_hermes_doctrine",
+        "do_not_block_adds_because_another_position_is_open"
+      ],
+      "display_name": "Low-criteria live LP (learning)",
+      "enabled": true,
+      "entry_lens": "learning_probe_when_flat_and_hard_gates_clean",
+      "exit_learning_policy": "Let normal watcher/reflection learn from range/fee outcome; close/rebalance if executor/range-risk gates later indicate it.",
+      "id": "low_criteria_probe_lp",
+      "inventory_policy": {
+        "avoid_forcing_swap_when": [
+          "Jupiter quote unavailable or unattractive",
+          "price impact or slippage too high",
+          "market moving sharply against intended inventory",
+          "SOL reserve or transaction sequencing risk outweighs benefit",
+          "existing wallet inventory already expresses desired side"
+        ],
+        "decision_requirement": "Before enter/rebalance_add, explicitly compare one-sided edge entry versus direct Jupiter-assisted two-sided inventory. Prefer two-sided when quote quality, price impact, SOL reserve, and market context are acceptable. Single-sided entries remain allowed only with an explicit directional thesis and active-liquidity edge-risk rationale. Do not add a separate Jupiter simulation step; Jupiter quote/order is the swap gate.",
+        "invalidation_requirement": "Every entry/rebalance must record an invalidation trigger in the decision log (e.g. economically_out_of_range for more than 2h, or price beyond a stated level). At every wake, open positions are checked against their triggers before new exposure is considered. One-sided entries additionally record directional thesis and why they beat the two-sided Jupiter-assisted alternative.",
+        "jupiter_swap_allowed": true,
+        "mode": "nudge_balanced_not_forced",
+        "one_sided_allowed": true,
+        "preferred_entry_inventory": "consider_two_sided_before_single_sided_edge_bet",
+        "single_sided_decision_requirement": "If choosing totalXAmount=0 or totalYAmount=0, explicitly treat it as an edge/directional bet. Record the expected price direction, why a one-sided edge position is better than a two-sided Jupiter-shaped entry, and how quickly the active bin could leave the owned-liquidity span.",
+        "single_sided_edge_rule": "Single-sided DLMM entries are edge/directional bets: with only USDC or only HYPE, owned liquidity is concentrated on one side of the formal range, so the active price is effectively at/near the owned-liquidity edge and can become economically inactive after only a small move. Use single-sided only when intentionally expressing a directional expectation or when Jupiter-balanced inventory is unattractive; otherwise consider direct Jupiter-assisted two-sided inventory. One-sided remains allowed, but the decision must state expected direction, active-bin/owned-liquidity edge risk, and why unused-liquidity risk is acceptable."
+      },
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure"
+      ],
+      "objective": "Enter and manage HYPE/USDC DLMM positions with permissive entry criteria while hard safety gates stay strict. Bootstrap phase is over; live trading may include multiple concurrent positions up to the configured per-position cap.",
+      "positive_evidence": [
+        {
+          "field": "open_positions",
+          "operator": "==",
+          "value": 0,
+          "weight": 2
+        },
+        {
+          "field": "pending_transactions",
+          "operator": "==",
+          "value": 0,
+          "weight": 2
+        },
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        },
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        },
+        {
+          "field": "sol_reserve_ok",
+          "operator": "==",
+          "value": true,
+          "weight": 2
+        }
+      ],
+      "range_policy": {
+        "price_range_pct_allowed": {
+          "min": 0.1,
+          "max": 7.0
+        },
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
+        "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
+        "notes": "Choose wallet-fundable amounts up to $250 per position. One-sided USDC/HYPE entries are allowed. If a neutral or target inventory mix is desired, the agent may first use Jupiter swap capability for the same HYPE/USDC mints, then enter with the resulting wallet-fundable amounts. Do not force swaps; decide explicitly. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
+        "strategy_type": "SpotBalanced",
+        "style": "adaptive_concentrated_learning_probe_near_active_bin",
+        "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
+      },
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "Live trading: $250 per-position cap only. Multiple active positions allowed unless max_total_exposure_usd is configured. Do not treat an existing position as a reason to forbid new entries."
+      },
+      "thesis": "The agent learns from live market feedback by trading, not by staying flat. Additional positions on distinct opportunities are allowed when each passes executor gates.",
+      "version": 1
     },
     {
-     "field": "fee_velocity_usd_per_hour",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
-    "strategy_type": "SpotBalanced"
-   },
-   "sizing": {
-    "default_max_usd": 250,
-    "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-    "note": "Full per-position cap allowed; the strategy is conservative by shape, not by size."
-   },
-   "source": "operator_discovery_upgrade_20260703",
-   "thesis": "A balanced Spot position stays active at the bin through moves in either direction, so it can keep earning where a one-sided position goes economically dead. It pays for that with two-sided impermanent loss exposure."
-  },
-  {
-   "behavior": [
-    "enter_only_when_trend_regime_now_is_up_and_gates_clean",
-    "skip_strong_breakout_momentum_even_in_up_regime_and_hold_hype_instead",
-    "deposit_one_sided_hype_only_in_bins_strictly_above_active_bin",
-    "cap_deposit_at_40pct_of_wallet_hype_inventory",
-    "first_cohort_reduced_size_within_exploration_budget",
-    "require_fresh_journaled_thesis_before_rearming_after_fill",
-    "record_strategy_id_side_radius_min_max_bins_and_invalidation_in_decision_log"
-   ],
-   "display_name": "One-sided HYPE ask LP (uptrend)",
-   "enabled": true,
-   "entry_lens": "uptrend_regime_hype_above_price_when_gates_clean",
-   "exit_learning_policy": "Invalidation: price below the owned-liquidity range leaves the position 100% un-earning HYPE below price; economically OOR > 2h triggers close/rebalance review. Grade every position against holding HYPE (`pnl_vs_hold_at_entry_usd`), not market-neutral LP. After a fill, do not re-arm higher without a fresh journaled thesis.",
-   "id": "one_sided_hype_ask_lp",
-   "negative_evidence": [
-    "emergency stop present",
-    "stale packet or source disagreement above configured limit",
-    "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
-    "position sync unknown before exposure increase",
-    "SOL reserve would fall below 0.25",
-    "executor simulation/build failure",
-    "trend_regime_now is down or flat",
-    "uptrend evidence depends on missing 6h or 24h market_trends horizons",
-    "strong breakout momentum in up regime (high structure_regime_now.trend_efficiency \u2014 hold HYPE instead)"
-   ],
-   "objective": "Keep HYPE beta in an uptrend while laddering sells into strength through DLMM bins above the active price and earning fees on the way up.",
-   "positive_evidence": [
-    {
-     "field": "trend_regime_now.regime",
-     "operator": "==",
-     "value": "up",
-     "weight": 2
+      "behavior_notes": "Multiple concurrent positions allowed when each candidate passes gates.",
+      "enabled": false,
+      "entry_lens": "permissive_momentum_or_fee_probe",
+      "evaluation_notes": [
+        "loosened bootstrap mode: positive pool fee velocity with clean hard gates is enough for a small probe; do not wait for perfect CEX volume/RSI/MACD alignment",
+        "open-exposure add decisions require distinct opportunity or stabilization; high pool m5 fee velocity alone is monitor context when indicators deteriorate or positions approach range edge"
+      ],
+      "id": "momentum_fee_lp",
+      "inventory_policy": {
+        "avoid_forcing_swap_when": [
+          "Jupiter quote unavailable or unattractive",
+          "price impact or slippage too high",
+          "market moving sharply against intended inventory",
+          "SOL reserve or transaction sequencing risk outweighs benefit",
+          "existing wallet inventory already expresses desired side"
+        ],
+        "decision_requirement": "Before enter/rebalance_add, explicitly compare one-sided edge entry versus direct Jupiter-assisted two-sided inventory. Prefer two-sided when quote quality, price impact, SOL reserve, and market context are acceptable. Single-sided entries remain allowed only with an explicit directional thesis and active-liquidity edge-risk rationale. Do not add a separate Jupiter simulation step; Jupiter quote/order is the swap gate.",
+        "invalidation_requirement": "Every entry/rebalance must record an invalidation trigger in the decision log (e.g. economically_out_of_range for more than 2h, or price beyond a stated level). At every wake, open positions are checked against their triggers before new exposure is considered. One-sided entries additionally record directional thesis and why they beat the two-sided Jupiter-assisted alternative.",
+        "jupiter_swap_allowed": true,
+        "mode": "nudge_balanced_not_forced",
+        "one_sided_allowed": true,
+        "preferred_entry_inventory": "consider_two_sided_before_single_sided_edge_bet",
+        "single_sided_decision_requirement": "If choosing totalXAmount=0 or totalYAmount=0, explicitly treat it as an edge/directional bet. Record the expected price direction, why a one-sided edge position is better than a two-sided Jupiter-shaped entry, and how quickly the active bin could leave the owned-liquidity span.",
+        "single_sided_edge_rule": "Single-sided DLMM entries are edge/directional bets: with only USDC or only HYPE, owned liquidity is concentrated on one side of the formal range, so the active price is effectively at/near the owned-liquidity edge and can become economically inactive after only a small move. Use single-sided only when intentionally expressing a directional expectation or when Jupiter-balanced inventory is unattractive; otherwise consider direct Jupiter-assisted two-sided inventory. One-sided remains allowed, but the decision must state expected direction, active-bin/owned-liquidity edge risk, and why unused-liquidity risk is acceptable."
+      },
+      "negative_evidence": [
+        "rapid one-way price movement through likely range",
+        "weak or absent volume/fee evidence",
+        "stale/disagreeing sources",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "volume_usd_1h elevated while latest 5m volume is far below recent pace and fee_velocity_usd_per_hour <= 0",
+        "existing exposure open while CEX momentum is falling/RSI weak or rolling over/MACD deteriorating; do not add solely from pool fee spike until stabilization or persistent position-level fee capture confirms edge"
+      ],
+      "objective": "Enter HYPE/USDC DLMM liquidity when market participation and fee opportunity justify range exposure during stable or constructive momentum.",
+      "positive_evidence": [
+        {
+          "field": "volume_growth_ratio",
+          "operator": ">=",
+          "value": 1.0,
+          "weight": 1
+        },
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        },
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        },
+        {
+          "field": "rsi",
+          "operator": "between",
+          "value": [
+            45,
+            65
+          ],
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "price_range_pct_allowed": {
+          "min": 0.1,
+          "max": 7.0
+        },
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
+        "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
+        "notes": "Prefer enough width to avoid immediate out-of-range churn; exact bins must come from live Meteora pool state. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
+        "style": "moderate_width_centered_near_active_bin",
+        "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
+      },
+      "retired_reason": "scorecard 2026-07-03: n=3 closed, 0% avg active-at-bin \u2014 pool fee spikes did not convert to position earnings",
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "No lower strategy cap; executor enforces $250 per-position cap."
+      },
+      "status": "retired",
+      "thesis": "Fees can compensate LP directional/range risk when volume/fee velocity is improving and price action is not one-way adverse.",
+      "version": 3
     },
     {
-     "field": "source_disagreement_bps",
-     "operator": "<=",
-     "value_from_limits": "max_source_price_disagreement_bps",
-     "weight": 1
+      "behavior_notes": "Multiple concurrent positions allowed when each candidate passes gates.",
+      "enabled": true,
+      "entry_lens": "permissive_dip_probe_with_clean_hard_gates",
+      "evaluation_notes": [
+        "loosened bootstrap mode: controlled weakness is acceptable for a tiny wide probe when hard safety gates are clean"
+      ],
+      "id": "mean_reversion_dip_lp",
+      "inventory_policy": {
+        "avoid_forcing_swap_when": [
+          "Jupiter quote unavailable or unattractive",
+          "price impact or slippage too high",
+          "market moving sharply against intended inventory",
+          "SOL reserve or transaction sequencing risk outweighs benefit",
+          "existing wallet inventory already expresses desired side"
+        ],
+        "decision_requirement": "Before enter/rebalance_add, explicitly compare one-sided edge entry versus direct Jupiter-assisted two-sided inventory. Prefer two-sided when quote quality, price impact, SOL reserve, and market context are acceptable. Single-sided entries remain allowed only with an explicit directional thesis and active-liquidity edge-risk rationale. Do not add a separate Jupiter simulation step; Jupiter quote/order is the swap gate.",
+        "invalidation_requirement": "Every entry/rebalance must record an invalidation trigger in the decision log (e.g. economically_out_of_range for more than 2h, or price beyond a stated level). At every wake, open positions are checked against their triggers before new exposure is considered. One-sided entries additionally record directional thesis and why they beat the two-sided Jupiter-assisted alternative.",
+        "jupiter_swap_allowed": true,
+        "mode": "nudge_balanced_not_forced",
+        "one_sided_allowed": true,
+        "preferred_entry_inventory": "consider_two_sided_before_single_sided_edge_bet",
+        "single_sided_decision_requirement": "If choosing totalXAmount=0 or totalYAmount=0, explicitly treat it as an edge/directional bet. Record the expected price direction, why a one-sided edge position is better than a two-sided Jupiter-shaped entry, and how quickly the active bin could leave the owned-liquidity span.",
+        "single_sided_edge_rule": "Single-sided DLMM entries are edge/directional bets: with only USDC or only HYPE, owned liquidity is concentrated on one side of the formal range, so the active price is effectively at/near the owned-liquidity edge and can become economically inactive after only a small move. Use single-sided only when intentionally expressing a directional expectation or when Jupiter-balanced inventory is unattractive; otherwise consider direct Jupiter-assisted two-sided inventory. One-sided remains allowed, but the decision must state expected direction, active-bin/owned-liquidity edge risk, and why unused-liquidity risk is acceptable."
+      },
+      "negative_evidence": [
+        "accelerating selloff with no stabilization",
+        "RSI weak and still falling without MACD improvement",
+        "dead volume and no fee opportunity",
+        "range would likely become inactive quickly",
+        "volume_usd_1h elevated while latest 5m volume is far below recent pace and fee_velocity_usd_per_hour <= 0"
+      ],
+      "objective": "Consider small/wide HYPE/USDC DLMM entry after a controlled drawdown when selling pressure appears to decelerate.",
+      "positive_evidence": [
+        {
+          "field": "return_1h_bps",
+          "operator": "<",
+          "value": 0,
+          "weight": 1
+        },
+        {
+          "field": "rsi",
+          "operator": "<=",
+          "value": 45,
+          "weight": 1
+        },
+        {
+          "field": "macd_histogram_delta",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        },
+        {
+          "field": "return_5m_bps",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        },
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "price_range_pct_allowed": {
+          "min": 0.1,
+          "max": 7.0
+        },
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
+        "decision_requirement": "Record the expected price behavior (stable vs moving, and why), the chosen radius, and how the width expresses that expectation. A width that fails build/simulation is only evidence about that width.",
+        "notes": "If used, prefer smaller size and wider range than momentum entries because thesis accepts recent weakness. Nudge balanced/Jupiter-assisted inventory and smaller bin radii, but do not force either; executor gates and live context decide. Single-sided entries place owned liquidity at/near one edge; when using one-sided inventory, account for rapid inactive_at_active_bin risk and consider smaller/two-sided alternatives.",
+        "style": "small_size_wider_downside_tolerant_range",
+        "width_constraint_note": "The pool has a maximum position width enforced on-chain; a too-wide build/simulation fails safely (InvalidPositionWidth). A width rejection is evidence only about that width, never against narrower ranges."
+      },
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "No lower strategy cap; executor enforces $250 per-position cap."
+      },
+      "thesis": "A negative recent return is not automatically bad. It can be an entry setup if evidence suggests stabilization and range economics are acceptable.",
+      "version": 2
     },
     {
-     "field": "fee_velocity_usd_per_hour",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Use one-sided X (HYPE) only with bins strictly above the active bin; the entry must set explicit min/max bins above active price rather than a symmetric default. Width expresses expected rally magnitude: use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates evidence, converting per pool with radius = round(pct * 100 / binStep), plus 6h/24h trend returns, and record the chosen radius or min/max bins. There is no default width.",
-    "strategy_type": "SpotBalanced"
-   },
-   "sizing": {
-    "default_max_usd": 250,
-    "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-    "note": "First cohort is reduced-size inside the ~25% exploration budget; cap deposit at <=40% of wallet HYPE inventory. The strategy is directional by shape, not by oversizing."
-   },
-   "source": "operator_discovery_upgrade_20260704",
-   "thesis": "Depositing HYPE only in bins above the active bin keeps full token exposure until price rallies into the range, then gradually sells HYPE into strength while earning fees. This shape exists to beat holding HYPE in an uptrend, not to be market-neutral."
-  },
-  {
-   "behavior": [
-    "enter_only_when_vol_regime_normal_or_volatile_and_multi_horizon_returns_disagree_in_sign",
-    "balanced_inventory_preferred",
-    "record_strategy_id_side_radius_and_invalidation_in_decision_log"
-   ],
-   "display_name": "Bid-Ask chop/volatility LP (research candidate)",
-   "enabled": true,
-   "entry_lens": "bid_ask_in_chop_only_never_in_trend",
-   "exit_learning_policy": "Invalidation: two consecutive same-direction material_price_move wakes, or economically OOR > 1h.",
-   "id": "bid_ask_volatility_lp",
-   "negative_evidence": [
-    "emergency stop present",
-    "stale packet or source disagreement above configured limit",
-    "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
-    "position sync unknown before exposure increase",
-    "SOL reserve would fall below 0.25",
-    "executor simulation/build failure",
-    "clean trend across horizons",
-    "calm regime (chop premium absent)"
-   ],
-   "objective": "Test whether Bid-Ask shape out-earns Spot per dollar in choppy regimes on this pool.",
-   "positive_evidence": [
+      "behavior": [
+        "shape_inventory_toward_50_50_via_jupiter_when_quote_quality_acceptable",
+        "width_from_market_trends_volatility_regime_evidence",
+        "record_strategy_id_side_radius_and_invalidation_in_decision_log"
+      ],
+      "display_name": "Two-sided Spot LP (coverage candidate)",
+      "enabled": true,
+      "entry_lens": "balanced_spot_when_no_strong_trend_and_gates_clean",
+      "exit_learning_policy": "Invalidation: economically OOR > 2h, or vol regime jumps above the width the entry was sized for. Grade in scorecard by strategy_id.",
+      "id": "two_sided_spot_lp",
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "strong one-way trend across 1h/6h/24h horizons"
+      ],
+      "objective": "Neutral fee capture around active bin with Jupiter-balanced inventory; exists to answer the one-sided-vs-two-sided question with real outcomes.",
+      "thesis": "A balanced Spot position stays active at the bin through moves in either direction, so it can keep earning where a one-sided position goes economically dead. It pays for that with two-sided impermanent loss exposure.",
+      "positive_evidence": [
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        },
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
+        "strategy_type": "SpotBalanced"
+      },
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "Full per-position cap allowed; the strategy is conservative by shape, not by size."
+      },
+      "source": "operator_discovery_upgrade_20260703"
+    },
     {
-     "field": "fee_velocity_usd_per_hour",
-     "operator": ">",
-     "value": 0,
-     "weight": 1
-    }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
-    "strategy_type": "BidAsk"
-   },
-   "sizing": {
-    "default_max_usd": 125,
-    "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
-    "note": "Advisory half-size until the card has 3 graded outcomes; hard cap unchanged."
-   },
-   "source": "operator_discovery_upgrade_20260703",
-   "thesis": "In ranging or choppy regimes, price repeatedly crosses the range edges where Bid-Ask concentrates liquidity, which can out-earn Spot per dollar. In trending regimes it underperforms and exits range faster."
-  },
-  {
-   "behavior": [
-    "enter_only_from_research_midcap_watchlist_qualified_rows",
-    "one_sided_usdc_below_active_bin_strategytype_bidaskbalanced",
-    "register_net_pnl_stop_and_full_fill_below_legs_at_entry",
-    "exploration_size_and_max_noncore_allocation_pct_respected",
-    "record_strategy_id_side_width_and_invalidation_in_decision_log"
-   ],
-   "display_name": "Mid-cap quote ladder LP (scanner-fed, research candidate)",
-   "enabled": true,
-   "entry_lens": "scanner_qualified_pools_only_never_named_tokens",
-   "exit_learning_policy": "Fee decay (below exit bar two consecutive scans), net-PnL stop, or full-fill-below dwell close; no averaging down; re-entry requires a fresh full screen.",
-   "id": "midcap_quote_ladder_lp",
-   "negative_evidence": [
-    "emergency stop present",
-    "stale packet or source disagreement above configured limit",
-    "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
-    "position sync unknown before exposure increase",
-    "SOL reserve would fall below 0.25",
-    "executor simulation/build failure",
-    "token_safety gate failure at execution time",
-    "held pool below_exit_bar on two consecutive scans (mandates close/rotate, blocks adds)"
-   ],
-   "objective": "Earn fee income from the discovery-to-dilution window of scanner-qualified non-core pools; graded on net USD PnL per day, not vs hold-HYPE.",
-   "positive_evidence": [
+      "behavior": [
+        "enter_only_when_trend_regime_now_is_up_and_gates_clean",
+        "skip_strong_breakout_momentum_even_in_up_regime_and_hold_hype_instead",
+        "deposit_one_sided_hype_only_in_bins_strictly_above_active_bin",
+        "cap_deposit_at_40pct_of_wallet_hype_inventory",
+        "first_cohort_reduced_size_within_exploration_budget",
+        "require_fresh_journaled_thesis_before_rearming_after_fill",
+        "record_strategy_id_side_radius_min_max_bins_and_invalidation_in_decision_log"
+      ],
+      "display_name": "One-sided HYPE ask LP (uptrend)",
+      "enabled": true,
+      "entry_lens": "uptrend_regime_hype_above_price_when_gates_clean",
+      "exit_learning_policy": "Invalidation: price below the owned-liquidity range leaves the position 100% un-earning HYPE below price; economically OOR > 2h triggers close/rebalance review. Grade every position against holding HYPE (`pnl_vs_hold_at_entry_usd`), not market-neutral LP. After a fill, do not re-arm higher without a fresh journaled thesis.",
+      "id": "one_sided_hype_ask_lp",
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "trend_regime_now is down or flat",
+        "uptrend evidence depends on missing 6h or 24h market_trends horizons",
+        "strong breakout momentum in up regime (high structure_regime_now.trend_efficiency \u2014 hold HYPE instead)"
+      ],
+      "objective": "Keep HYPE beta in an uptrend while laddering sells into strength through DLMM bins above the active price and earning fees on the way up.",
+      "thesis": "Depositing HYPE only in bins above the active bin keeps full token exposure until price rallies into the range, then gradually sells HYPE into strength while earning fees. This shape exists to beat holding HYPE in an uptrend, not to be market-neutral.",
+      "positive_evidence": [
+        {
+          "field": "trend_regime_now.regime",
+          "operator": "==",
+          "value": "up",
+          "weight": 2
+        },
+        {
+          "field": "source_disagreement_bps",
+          "operator": "<=",
+          "value_from_limits": "max_source_price_disagreement_bps",
+          "weight": 1
+        },
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Use one-sided X (HYPE) only with bins strictly above the active bin; the entry must set explicit min/max bins above active price rather than a symmetric default. Width expresses expected rally magnitude: use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates evidence, converting per pool with radius = round(pct * 100 / binStep), plus 6h/24h trend returns, and record the chosen radius or min/max bins. There is no default width.",
+        "strategy_type": "SpotBalanced"
+      },
+      "sizing": {
+        "default_max_usd": 250,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "First cohort is reduced-size inside the ~25% exploration budget; cap deposit at <=40% of wallet HYPE inventory. The strategy is directional by shape, not by oversizing."
+      },
+      "source": "operator_discovery_upgrade_20260704"
+    },
     {
-     "field": "projected_fee_tvl_pct_day",
-     "operator": ">=",
-     "value": 1.5,
-     "weight": 1
+      "behavior": [
+        "enter_only_when_vol_regime_normal_or_volatile_and_multi_horizon_returns_disagree_in_sign",
+        "balanced_inventory_preferred",
+        "record_strategy_id_side_radius_and_invalidation_in_decision_log"
+      ],
+      "display_name": "Bid-Ask chop/volatility LP (research candidate)",
+      "enabled": true,
+      "entry_lens": "bid_ask_in_chop_only_never_in_trend",
+      "exit_learning_policy": "Invalidation: two consecutive same-direction material_price_move wakes, or economically OOR > 1h.",
+      "id": "bid_ask_volatility_lp",
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "clean trend across horizons",
+        "calm regime (chop premium absent)"
+      ],
+      "objective": "Test whether Bid-Ask shape out-earns Spot per dollar in choppy regimes on this pool.",
+      "thesis": "In ranging or choppy regimes, price repeatedly crosses the range edges where Bid-Ask concentrates liquidity, which can out-earn Spot per dollar. In trending regimes it underperforms and exits range faster.",
+      "positive_evidence": [
+        {
+          "field": "fee_velocity_usd_per_hour",
+          "operator": ">",
+          "value": 0,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Bin width expresses the thesis, chosen fresh per entry/rebalance: expecting price to stay stable/ranging -> concentrate liquidity in a narrow range (more fees per dollar, exits range sooner); expecting price to move a lot -> widen (survives volatility, dilutes fees). Use research/market_trends.json volatility_regime_now.suggested_price_range_pct_candidates as evidence, converting per pool with radius = round(pct * 100 / binStep), and record the chosen radius and the reason in the decision log. There is no default width.",
+        "strategy_type": "BidAsk"
+      },
+      "sizing": {
+        "default_max_usd": 125,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "Advisory half-size until the card has 3 graded outcomes; hard cap unchanged."
+      },
+      "source": "operator_discovery_upgrade_20260703"
+    },
+    {
+      "id": "midcap_quote_ladder_lp",
+      "display_name": "Mid-cap quote ladder LP (scanner-fed, research candidate)",
+      "enabled": true,
+      "source": "midcap expansion 2026-07-08; see strategy card",
+      "objective": "Earn fee income from the discovery-to-dilution window of scanner-qualified non-core pools; graded on net USD PnL per day, not vs hold-HYPE.",
+      "thesis": "Single-sided USDC bid-ask below price in an oscillating organically-traded mid-cap pool collects fees on churn without holding the token up front; exit on fee decay or deterministic price legs, never on drift.",
+      "entry_lens": "scanner_qualified_pools_only_never_named_tokens",
+      "behavior": [
+        "enter_only_from_research_midcap_watchlist_qualified_rows",
+        "one_sided_usdc_below_active_bin_strategytype_bidaskbalanced",
+        "register_net_pnl_stop_and_full_fill_below_legs_at_entry",
+        "exploration_size_and_max_noncore_allocation_pct_respected",
+        "record_strategy_id_side_width_and_invalidation_in_decision_log"
+      ],
+      "negative_evidence": [
+        "emergency stop present",
+        "stale packet or source disagreement above configured limit",
+        "unresolved pending transaction on the same position/operation (unrelated pendings do not block)",
+        "position sync unknown before exposure increase",
+        "SOL reserve would fall below 0.25",
+        "executor simulation/build failure",
+        "token_safety gate failure at execution time",
+        "held pool below_exit_bar on two consecutive scans (mandates close/rotate, blocks adds)"
+      ],
+      "positive_evidence": [
+        {
+          "field": "projected_fee_tvl_pct_day",
+          "operator": ">=",
+          "value_source": "config/midcap_scan.json:min_projected_fee_tvl_pct_day",
+          "value": 1.5,
+          "weight": 1
+        }
+      ],
+      "range_policy": {
+        "bin_radius_decision": "Wide enough that ordinary drift never forces a touch; sim --shapes ranks width and shape together; no default width."
+      },
+      "sizing": {
+        "default_max_usd": 150,
+        "hard_cap_source": "config/trading_limits.json:max_usd_per_position",
+        "note": "exploration budget within max_noncore_allocation_pct"
+      },
+      "exit_learning_policy": "Fee decay (below exit bar two consecutive scans), net-PnL stop, or full-fill-below dwell close; no averaging down; re-entry requires a fresh full screen."
     }
-   ],
-   "range_policy": {
-    "bin_radius_decision": "Wide enough that ordinary drift never forces a touch; sim --shapes ranks width and shape together; no default width."
-   },
-   "sizing": "exploration_budget_reduced_size_within_max_noncore_allocation_pct",
-   "source": "midcap expansion 2026-07-08; see strategy card",
-   "thesis": "Single-sided USDC bid-ask below price in an oscillating organically-traded mid-cap pool collects fees on churn without holding the token up front; exit on fee decay or deterministic price legs, never on drift."
-  }
- ],
- "updated_at_ms": 1783147474617
+  ],
+  "updated_at_ms": 1783147474617
 }

@@ -12,10 +12,10 @@ At start:
 Decision set: enter, hold, close, rebalance, claim_fees, swap, no_action.
 
 Hard checks before any live action:
-- Current live scope is HYPE/USDC Meteora DLMM only; SOL is only for gas/reserve.
+- Live scope: core pair HYPE/USDC on Meteora DLMM, plus scanner-qualified non-core pools per the universe rule in .hermes.md; SOL is only for gas/reserve.
 - Minimum SOL reserve is 0.25 SOL and must be preserved before any transaction.
 - Binance Spot does not list HYPE; do not use HYPER as a proxy. Use Binance USD-M futures HYPEUSDT klines for RSI/MACD/price series, Jupiter quote for on-chain price, and Meteora/RPC plus pool-volume fee metrics data.
-- HYPE/USDC Meteora only.
+- Universe: core pair HYPE/USDC (config/trading_limits.json `universe`); non-core mid-cap tokens only via scanner-qualified watchlist rows + the deterministic token_safety gate at execution, capped by `max_noncore_allocation_pct`.
 - Emergency stop absent.
 - Data fresh and source disagreement within limits.
 - Run `python3 scripts/execution.py reconcile` first when pending records exist. Never repeat an unknown/partial operation.
@@ -54,7 +54,7 @@ Capital posture (see .hermes.md doctrine):
 - An existing open position neither blocks nor motivates another entry. `no_action`/hold with a stated posture rationale is a first-class outcome, not a fallback.
 
 - no_action is correct when fee opportunity does not justify directional risk or data is uncertain.
-- Research/lab outputs are advisory context, not execution authority. A recommended pool/range can raise attention, but live entry still requires fresh market data, verified HYPE/USDC pool, per-position sizing, pending/emergency/source checks, simulation, and explicit --submit.
+- Research/lab outputs are advisory context, not execution authority. A recommended pool/range can raise attention, but live entry still requires fresh market data, verified in-universe pool (core pair, or scanner-qualified non-core passing the token_safety gate), per-position sizing, pending/emergency/source checks, simulation, and explicit --submit.
 - Classify the entry thesis and tag exactly one enabled strategy_id from `config/strategy_registry.json` or `avoid`. Negative recent return is not automatically bearish; for mean-reversion require stabilization evidence, small/wide sizing, coherent sources, and acceptable range risk.
 - Rebalance only when both range risk and fee/risk evidence justify costs; do not recenter blindly. It is a persisted full-close -> chain-resync -> new-position flow. After a confirmed remove, use `execution.py rebalance_resume --intent-id ID [--submit]`; this resumes the same parent and must not repeat the remove.
 - Rebalance does not swap automatically. Choose add amounts the post-remove wallet can fund, or leave the parent at add-ready for explicit review; never pretend an optional swap occurred.
@@ -67,7 +67,7 @@ End of run:
 - Use honcho_conclude only for repeated, high-confidence durable conclusions.
 - Return compact JSON with: action, rationale, data_used, risk_checks, execution_status, post_close_review, memory_update, next_watch.
 
-- Non-core (mid-cap) entries: `research/midcap_watchlist.json` is the only venue evidence — enter only `qualified` rows, at exploration size, tagged `midcap_quote_ladder_lp`, with `--net-pnl-stop-pct -10 --close-on-full-fill-below` registered at the executor. `held_pool_review` rows with `below_exit_bar` true on two consecutive scans mandate a close/rotate decision citing the scan. Never average down on a non-core ladder; re-entry is a fresh decision through the full screen.
+- Non-core (mid-cap) entries: `research/midcap_watchlist.json` is the only venue evidence — enter only `qualified` rows, at exploration size, tagged `midcap_quote_ladder_lp`, with `--net-pnl-stop-pct <config/midcap_scan.json:default_net_pnl_stop_pct> --close-on-full-fill-below` registered at the executor. `held_pool_review` rows with `below_exit_bar` true on two consecutive scans mandate a close/rotate decision citing the scan. Never average down on a non-core ladder; re-entry is a fresh decision through the full screen.
 - Active non-expired `consider_enter` rows in `research/trade_recommendations.jsonl` should wake the trader via `strategy_recommendation`; monitor_only/avoid_entry rows are context only.
 
 

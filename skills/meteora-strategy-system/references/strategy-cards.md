@@ -171,7 +171,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Only pools present in `research/midcap_watchlist.json` `qualified` (scanner funnel: organic-flow screen, token-safety gate, multi-window-minimum fee/TVL projection at or above the entry bar, wash/routability checks). The executor re-runs the token-safety gate at execution time — scanner approval alone is not authority.
 - Side: one-sided USDC (Y) strictly below the active bin, StrategyType `BidAskBalanced`. Width wide enough that ordinary drift never forces a touch; the sim ranks candidate widths/shapes with `--shapes`.
 - Size: exploration budget (reduced size, ~25% cap across all sub-3-trial strategies); total non-core exposure respects `max_noncore_allocation_pct`.
-- Register deterministic legs at entry: `--net-pnl-stop-pct -10` and `--close-on-full-fill-below`; prediction from the sim row as usual.
+- Register deterministic legs at entry: `--net-pnl-stop-pct` (default from config/midcap_scan.json `default_net_pnl_stop_pct`) and `--close-on-full-fill-below`; prediction from the sim row as usual.
 
 **Exit / management**
 - Fee decay: held pool `below_exit_bar` true on two consecutive scans mandates a close/rotate decision citing the scan.
