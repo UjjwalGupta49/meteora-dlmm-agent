@@ -553,7 +553,11 @@ def assert_packet_fresh(exposure_increase=False):
     disagreement = derived.get("price_source_disagreement_bps")
     if disagreement is not None and disagreement > policy.get("max_source_price_disagreement_bps", 75):
         raise RuntimeError("source_disagreement_too_high")
-    if derived.get("pair_errors"):
+    core_pair_errors = [
+        e for e in (derived.get("pair_errors") or [])
+        if not (isinstance(e, dict) and e.get("non_core"))
+    ]
+    if core_pair_errors:
         raise RuntimeError("wrong_pair_configured")
     if exposure_increase:
         sync = read_json_strict(Path("state/position_sync_status.json"), dict)
@@ -587,17 +591,42 @@ def token_value(mint, raw, decimals, base_price):
     raise RuntimeError("non_universe_mint")
 
 
+def token_value_in_pool(pool_row, mint, raw, decimals, base_price):
+    if mint in (BASE, QUOTE):
+        return token_value(mint, raw, decimals, base_price)
+    if not pool_row:
+        raise RuntimeError("pool_not_in_packet")
+    token_x = pool_row.get("tokenX") or {}
+    token_y = pool_row.get("tokenY") or {}
+    if token_y.get("mint") != QUOTE:
+        raise RuntimeError("noncore_quote_not_usdc")
+    if token_x.get("mint") != mint:
+        raise RuntimeError("noncore_price_unavailable")
+    try:
+        price = float((pool_row.get("activeBin") or {}).get("price"))
+    except Exception as exc:
+        raise RuntimeError("noncore_price_unavailable") from exc
+    if not math.isfinite(price) or price <= 0:
+        raise RuntimeError("noncore_price_unavailable")
+    amount = nonneg_int(raw, "token_amount") / (10 ** int(decimals))
+    return amount * price
+
+
 def exposure_for_enter(pool_address, total_x, total_y):
     pool = pool_by_addr(pool_address)
-    if not pool or not pool.get("pair_ok"):
+    if not pool:
+        raise RuntimeError("pool_not_in_packet")
+    if not pool.get("pair_ok"):
+        token_value_in_pool(pool, pool["tokenX"]["mint"], 0, pool["tokenX"]["decimals"], latest_base_price())
+        token_value_in_pool(pool, pool["tokenY"]["mint"], 0, pool["tokenY"]["decimals"], latest_base_price())
         raise RuntimeError("pool_not_verified_hype_usdc")
     amount_x = nonneg_int(total_x, "total_x_amount")
     amount_y = nonneg_int(total_y, "total_y_amount")
     if amount_x + amount_y <= 0:
         raise RuntimeError("zero_value_enter")
     price = latest_base_price()
-    return token_value(pool["tokenX"]["mint"], amount_x, pool["tokenX"]["decimals"], price) + token_value(
-        pool["tokenY"]["mint"], amount_y, pool["tokenY"]["decimals"], price
+    return token_value_in_pool(pool, pool["tokenX"]["mint"], amount_x, pool["tokenX"]["decimals"], price) + token_value_in_pool(
+        pool, pool["tokenY"]["mint"], amount_y, pool["tokenY"]["decimals"], price
     )
 
 
@@ -783,6 +812,24 @@ def wallet_balance_check(raw, mint):
             raise RuntimeError("missing_usdc_balance")
         if amount / 1e6 > float(usdc):
             raise RuntimeError("amount_exceeds_usdc_balance")
+    if mint not in (SOL, BASE, QUOTE):
+        if amount > wallet_token_balance_raw(mint):
+            raise RuntimeError("amount_exceeds_token_balance")
+
+
+def wallet_token_balance_raw(mint):
+    public_key = os.getenv("SOLANA_PUBLIC_KEY")
+    if not public_key:
+        raise RuntimeError("missing_public_key")
+    try:
+        response = rpc_call("getTokenAccountsByOwner", [public_key, {"mint": mint}, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+        total = 0
+        for row in ((response.get("result") or {}).get("value") or []):
+            amount = (((row.get("account") or {}).get("data") or {}).get("parsed") or {}).get("info", {}).get("tokenAmount", {}).get("amount")
+            total += int(amount or 0)
+        return total
+    except Exception as exc:
+        raise RuntimeError("wallet_balance_unreadable") from exc
 
 
 def position_sync_warning_for_decrease():
@@ -1188,6 +1235,7 @@ def main():
     commands.add_parser("hold")
     commands.add_parser("reconcile")
     swap = commands.add_parser("swap")
+    # Non-core swap sides are deliberately unsupported pending a dedicated executor work item.
     swap.add_argument("--side", choices=["base_to_usdc", "usdc_to_base", "hype_to_usdc", "usdc_to_hype"], required=True)
     swap.add_argument("--raw-amount", required=True)
     swap.add_argument("--submit", action="store_true")
