@@ -296,21 +296,37 @@ def compute_core_metrics(
         missing_sources.append('equity_curve')
 
     core_pools = core_pool_names(pools_path) if pools_path.exists() else set()
-    income_swept, income_running = compute_income_metrics(income_path, now_ms)
+    try:
+        income_swept, income_running = compute_income_metrics(income_path, now_ms)
+    except Exception:
+        income_swept, income_running = None, None
     if not income_path.exists():
         income_swept = None
         income_running = None
 
-    midcap = compute_midcap_net_pct_per_day(position_path, core_pools)
+    pools_available = pools_path.exists()
+    try:
+        midcap = compute_midcap_net_pct_per_day(position_path, core_pools) if pools_available else None
+    except Exception:
+        midcap = None
     if not position_path.exists():
         midcap = None
 
-    stop_out = compute_stop_out_rate(decisions_path, core_pools)
+    try:
+        stop_out = compute_stop_out_rate(decisions_path, core_pools) if pools_available else {'stops': None, 'closes': None, 'rate': None}
+    except Exception:
+        stop_out = {'stops': None, 'closes': None, 'rate': None}
     if not decisions_path.exists():
         stop_out = {'stops': None, 'closes': None, 'rate': None}
 
-    scanner = compute_scanner_precision(paper_path)
-    max_dd = compute_max_drawdown_pct(equity_path)
+    try:
+        scanner = compute_scanner_precision(paper_path)
+    except Exception:
+        scanner = None
+    try:
+        max_dd = compute_max_drawdown_pct(equity_path)
+    except Exception:
+        max_dd = None
     if not equity_path.exists():
         max_dd = None
 
