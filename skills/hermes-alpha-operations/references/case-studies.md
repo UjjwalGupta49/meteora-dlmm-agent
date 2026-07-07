@@ -281,7 +281,11 @@ funnel 32→6→0 (honest empty watchlist on the day's tape; cbBTC failed the ga
 computed from real curve), enforcer unchanged, watcher ticks rc=0. Product metrics
 pre-registered: income $30/wk by week 2 → $50/wk by week 6; midcap cohort net ≥+0.4%/day and
 >0 per rolling 10; stop-outs <1/6; scanner precision@24h ≥60%; maxDD ≤6%.
-Outcome: pending — first weekly core-metrics line ~2026-07-13.
+Outcome: pending — first weekly core-metrics line ~2026-07-13. Wave 2 (watcher non-core
+support + executor non-core pricing, PRs #91–#93) deployed same-day after TWO independent
+review rounds each; final-round catches: spurious close events + silent position loss on
+non-core read failures, a 1000x per-lamport price fallback, executor freeze on non-core pair
+errors. 479 tests on VM; live income-sweep cron fired correctly on its first scheduled run.
 
 **Reusable lessons.** (1) A spec can be the phantom data source — capture one real API
 response before writing schema contracts into specs. (2) `from scripts import x` breaks under
