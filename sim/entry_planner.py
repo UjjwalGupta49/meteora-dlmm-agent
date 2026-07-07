@@ -107,8 +107,15 @@ def _width_bins_for(side: str, radius: int) -> int:
     return 2 * radius + 1 if side == 'two_sided' else radius
 
 
+VALID_SHAPES = ('spot', 'curve', 'bid_ask')
+
+
 def parse_shapes(value: str):
-    return [s.strip() for s in value.split(',') if s.strip()]
+    shapes = [s.strip() for s in value.split(',') if s.strip()]
+    invalid = [s for s in shapes if s not in VALID_SHAPES]
+    if invalid:
+        raise SystemExit(f"invalid --shapes value(s): {','.join(invalid)}; valid: {','.join(VALID_SHAPES)}")
+    return shapes
 
 
 def plan(ticks, usd, radii, bin_step, window_hours=None, shapes=('spot',)):
