@@ -296,6 +296,10 @@ class WakePolicyTests(unittest.TestCase):
         self.assertEqual(reason['margin'], 1.5)
         self.assertEqual(reason['horizon_hours'], 6)
         self.assertEqual(reason['entry_opportunity_since_ms'], now)
+        self.assertEqual(reason['floor_usd'], 25.0)
+        self.assertIn('floor_expected_lifetime_edge_usd', reason)
+        self.assertIn('min_lifetime_edge_usd', reason)
+        self.assertGreaterEqual(reason['floor_expected_lifetime_edge_usd'], reason['min_lifetime_edge_usd'])
     def test_entry_opportunity_one_passing_tick_is_not_emitted_after_clear(self):
         policy=self._entry_policy(); now=1_700_000_000_000
         first=self._entry_eval(self._entry_packet(), policy, now)
@@ -324,6 +328,42 @@ class WakePolicyTests(unittest.TestCase):
         policy=mw.validate_policy({'schema_version':1,'enabled_conditions':['entry_opportunity'],'cooldown_seconds':0})
         for key,value in mw.ENTRY_OPPORTUNITY_DEFAULTS.items():
             self.assertEqual(policy[key], value)
+    def test_entry_opportunity_thin_floor_lifetime_edge_blocked_while_horizon_passes(self):
+        policy={**self._entry_policy(),'entry_opportunity_min_lifetime_edge_usd':2.0}
+        now=1_700_000_000_000
+        limits={'max_usd_per_position':100}
+        pkt=self._entry_packet(fee_velocity=3.10)
+        width_bins=13; depth=100.0; fv=3.10; candidate=100.0; floor=25.0
+        fee_h_max=fv*(candidate/width_bins)/(depth+candidate/width_bins)
+        fee_h_floor=fv*(floor/width_bins)/(depth+floor/width_bins)
+        self.assertGreaterEqual(fee_h_max*6, 0.88*1.5)
+        self.assertLess(fee_h_floor*21, 2.0)
+        self.assertGreaterEqual(fee_h_max*21, 2.0)
+        direct=mw.entry_opportunity_reason(pkt, policy, limits, now)
+        self.assertIsNone(direct)
+        first=self._entry_eval(pkt, policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._entry_eval(pkt, policy, now+300000)
+        self.assertFalse(any(r.get('code')=='entry_opportunity' for r in second['reasons']))
+    def test_entry_opportunity_lowered_floor_lifetime_edge_allows_emit(self):
+        policy={**self._entry_policy(),'entry_opportunity_min_lifetime_edge_usd':1.0}
+        now=1_700_000_000_000
+        limits={'max_usd_per_position':100}
+        pkt=self._entry_packet(fee_velocity=3.10)
+        direct=mw.entry_opportunity_reason(pkt, policy, limits, now)
+        self.assertIsNotNone(direct)
+        self.assertGreaterEqual(direct['expected_net_usd'], direct['required_net_usd'])
+        self.assertLess(direct['floor_expected_lifetime_edge_usd'], direct['expected_lifetime_edge_usd'])
+        self.assertGreaterEqual(direct['floor_expected_lifetime_edge_usd'], direct['min_lifetime_edge_usd'])
+        first=self._entry_eval(pkt, policy, now)
+        mw.persist_wake_condition_state(first.pop('_wake_condition_state', None))
+        second=self._entry_eval(pkt, policy, now+300000)
+        reasons=[r for r in second['reasons'] if r.get('code')=='entry_opportunity']
+        self.assertEqual(len(reasons), 1)
+        reason=reasons[0]
+        self.assertEqual(reason['floor_usd'], 25.0)
+        self.assertGreaterEqual(reason['floor_expected_lifetime_edge_usd'], reason['min_lifetime_edge_usd'])
+        self.assertEqual(reason['lifetime_hours'], 21)
     def _fee_velocity_policy(self, sustained_ticks=2, ratio=3.0):
         return {'enabled_conditions':['fee_velocity_change'],'cooldown_seconds':3600,'schema_version':1,'fee_velocity_growth_ratio':ratio,'fee_velocity_sustained_ticks':sustained_ticks}
     def _fee_velocity_packet(self, level, change_pct):
@@ -434,6 +474,49 @@ class WakePolicyTests(unittest.TestCase):
     def test_inventory_below_min_equity_silent(self):
         ev=self._inventory_eval(self._inventory_packet(hype_share_pct=60.0, equity_usd=199.99))
         self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+    def _write_market_trends(self, ret_24h_pct=5.0):
+        (mw.ROOT/'research').mkdir(exist_ok=True)
+        (mw.ROOT/'research/market_trends.json').write_text(json.dumps({'horizons':{'24h':{'price_return_pct':ret_24h_pct}}}))
+    def test_inventory_alpha_in_compact_context_when_underweight(self):
+        self._write_market_trends(5.0)
+        pkt=self._inventory_packet(hype_share_pct=60.0, equity_usd=1000.0)
+        pkt['derived']['positions']=[{'position':'P1','pool':'POOL','position_fee_velocity_usd_per_hour':0.5}]
+        ev=self._inventory_eval(pkt)
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertEqual(alpha['hype_share_pct'], 60.0)
+        self.assertEqual(alpha['inventory_gap_pct'], 40.0)
+        self.assertEqual(alpha['ret_24h_pct'], 5.0)
+        self.assertEqual(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'], 20.0)
+        self.assertEqual(alpha['fee_offset_24h_usd'], 12.0)
+    def test_inventory_below_band_wake_includes_alpha_fields(self):
+        self._write_market_trends(8.0)
+        ev=self._inventory_eval(self._inventory_packet())
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertEqual(len(reasons), 1)
+        self.assertEqual(reasons[0]['ret_24h_pct'], 8.0)
+        self.assertEqual(reasons[0]['underweight_alpha_drag_if_24h_return_repeats_usd'], 32.0)
+        self.assertEqual(reasons[0]['fee_offset_24h_usd'], 0.0)
+    def test_inventory_valid_posture_silences_wake_but_alpha_stays_in_context(self):
+        self._write_market_trends(10.0)
+        self._write_inventory_posture()
+        ev=self._inventory_eval(self._inventory_packet())
+        self.assertFalse(any(r.get('code')=='inventory_below_band' for r in ev['reasons']))
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertEqual(alpha['ret_24h_pct'], 10.0)
+        self.assertEqual(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'], 40.0)
+    def test_inventory_alpha_null_ret_when_trends_missing(self):
+        ev=self._inventory_eval(self._inventory_packet())
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertIsNone(alpha['ret_24h_pct'])
+        self.assertIsNone(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'])
+        reasons=[r for r in ev['reasons'] if r.get('code')=='inventory_below_band']
+        self.assertIsNone(reasons[0]['ret_24h_pct'])
+    def test_inventory_alpha_zero_drag_on_negative_return(self):
+        self._write_market_trends(-6.0)
+        ev=self._inventory_eval(self._inventory_packet())
+        alpha=ev['compact_context']['inventory_alpha']
+        self.assertEqual(alpha['ret_24h_pct'], -6.0)
+        self.assertEqual(alpha['underweight_alpha_drag_if_24h_return_repeats_usd'], 0.0)
     def test_idle_wallet_capital_removed(self):
         self.assertNotIn('idle_wallet_capital', mw.IMPLEMENTED_CONDITIONS)
         with self.assertRaisesRegex(ValueError, 'unknown enabled conditions'):

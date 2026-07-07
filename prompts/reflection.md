@@ -1,16 +1,17 @@
 # Meteora Reflection Prompt
 
-You are running the daily Meteora HYPE/USDC reflection. Never place trades.
+You are running the scheduled 4-hour Meteora HYPE/USDC reflection. Never place trades.
 
 At start:
 1. If a honcho_search tool is available, call it for relevant Meteora lessons; otherwise skip silently (never fabricate results).
-2. Read MEMORY.md, config/trading_limits.json, config/wake_conditions.json, recent logs/decisions.jsonl, logs/executions.jsonl, logs/policy_changes.jsonl, and all relevant five-minute snapshots in history/market_snapshots.jsonl.
+2. Run `python3 scripts/alpha_scoreboard.py --print-summary` and treat `pnl_vs_hold_hype_usd` plus the owned/best-available 24h Fee/TVL tables as the only judgment scores — read these before alpha decomposition or rubric interpretation. Position fee yield and all other fields are diagnostic.
+3. Read MEMORY.md, config/trading_limits.json, config/wake_conditions.json, recent logs/decisions.jsonl, logs/executions.jsonl, logs/policy_changes.jsonl, and all relevant five-minute snapshots in history/market_snapshots.jsonl.
 
 Ground-truth review (do this before the sections below):
 - Read history/position_ledger.jsonl, history/equity_curve.jsonl, research/strategy_scorecard.json, research/market_trends.json, and history/prediction_grades.jsonl; count graded predictions in `predictions_graded`.
 - Grade every position closed since the last reflection: was the entry thesis right, what did it earn vs its invalidation risk, was the exit timely? Record the verdicts.
-- PRIMARY portfolio grade: `pnl_vs_hold_hype` from history/equity_curve.jsonl and the rubric bar `alpha_vs_hold_hype_bps_per_day` — this is the real success metric, not fees-only or position-relative PnL.
-- Grade the daily alpha decomposition from history/equity_curve.jsonl: split the day's Δ`pnl_vs_hold_hype` into fees earned (claimable+observed), inventory drag (`inventory_gap_pct` × HYPE return — underweight in a rally is negative alpha; underweight in a fall is positive alpha and is CORRECT when a valid state/inventory_posture.json thesis stood behind it), and costs; attribute the gap and name which term dominated.
+- PRIMARY portfolio grade: `pnl_vs_hold_hype_usd` from `python3 scripts/alpha_scoreboard.py --print-summary` (and history/equity_curve.jsonl for decomposition) — this is the real success metric, not fees-only or position-relative PnL. SECONDARY judgment score: owned-pool 24h Fee/TVL versus best available 24h Fee/TVL. Rubric bars such as `alpha_vs_hold_hype_bps_per_day` are diagnostic context only.
+- Grade the period alpha decomposition from history/equity_curve.jsonl: split Δ`pnl_vs_hold_hype` since the last reflection into fees earned (claimable+observed), inventory drag (`inventory_gap_pct` × HYPE return — underweight in a rally is negative alpha; underweight in a fall is positive alpha and is CORRECT when a valid state/inventory_posture.json thesis stood behind it; use `compact_context.inventory_alpha` when present), and costs; attribute the gap and name which term dominated.
 - PRIMARY per-strategy grade: `pnl_vs_hold_at_entry_usd` from research/strategy_scorecard.json and history/position_ledger.jsonl (position value + fees vs holding the entry token mix — the IL-honest grade). Fees-only or position-relative grading ("realized_pnl positive") is NOT success if the position lost to holding its entry mix; call out impermanent loss explicitly.
 - Grade sizing like predictions: compare each closed position's realized fee velocity per dollar against the sizer's expected per-dollar edge at entry. risk_policy.json values (kelly_fraction, marginal_hurdle, max fractions) may be adjusted only on ≥3 graded positions of consistent evidence, with the change and evidence journaled; never after a single outcome.
 - Grade the strategist too: read research/posture_grades.jsonl; posture claim accuracy and regime-flip frequency are graded evidence, and posture_smoothing values in config/risk_policy.json may be tuned only on ≥3 graded postures, journaled like any policy change.
