@@ -69,10 +69,10 @@ class MidcapStageTests(unittest.TestCase):
             "symbol": "NOPC",
             "mcap": 12000000,
             "firstPool": {"createdAt": "2026-07-01T00:00:00Z"},
+            "organicScoreLabel": "high",
             "stats24h": {
                 "buyOrganicVolume": 3600000,
                 "sellOrganicVolume": 3400000,
-                "organicScoreLabel": "high",
                 "numTraders": 900,
             },
         }

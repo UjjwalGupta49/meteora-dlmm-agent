@@ -39,7 +39,6 @@ DEXSCREENER_MAX_POOLS_PER_TOKEN = 6
 QUOTE_SLIPPAGE_BPS = 50
 RECOMMENDATION_TTL_MS = 6 * 60 * 60 * 1000
 JSONL_TAIL_LIMIT = 500
-REJECT_SAMPLE_LIMIT = 20
 STDOUT_ERROR_LIMIT = 240
 NOTE = "Research output. Entries flow through executor gates + token_safety at execution."
 WINDOW_HOURS = {
@@ -100,6 +99,16 @@ def integer(value, default=0):
         return default
 
 
+def _spread_sample(rejects, per_stage=5):
+    seen, out = {}, []
+    for row in rejects:
+        stage = row.get("stage")
+        if seen.get(stage, 0) < per_stage:
+            out.append(row)
+            seen[stage] = seen.get(stage, 0) + 1
+    return out
+
+
 def reject(rejects, mint, stage, reason):
     rejects.append({"mint": mint, "stage": stage, "reason": reason})
 
@@ -115,7 +124,10 @@ def load_trading_limits(path: Path = TRADING_LIMITS_PATH):
 def universe_mints(limits):
     universe = limits.get("universe") or {}
     allowed = universe.get("allowed_mints") or {}
-    return {mint for mint in allowed.values() if isinstance(mint, str) and mint}
+    gas = universe.get("gas_reserve_mint") or {}
+    mints = {mint for mint in allowed.values() if isinstance(mint, str) and mint}
+    mints.update(mint for mint in gas.values() if isinstance(mint, str) and mint)
+    return mints
 
 
 def quote_mints(limits):
@@ -210,7 +222,7 @@ def stage1_flow(tokens, config):
         stats = token.get("stats24h") or {}
         buy = number(stats.get("buyOrganicVolume"))
         sell = number(stats.get("sellOrganicVolume"))
-        label = stats.get("organicScoreLabel")
+        label = token.get("organicScoreLabel")  # top-level field on the token, NOT in stats24h
         traders = number(stats.get("numTraders"))
         price_change = number(stats.get("priceChange"))
         passed = True
@@ -240,6 +252,11 @@ def stage1_flow(tokens, config):
 def import_token_evaluator():
     try:
         from scripts.token_safety import evaluate_token
+    except ImportError:
+        try:
+            from token_safety import evaluate_token  # direct-script execution path
+        except Exception:
+            return None
     except Exception:
         return None
     return evaluate_token
@@ -671,7 +688,7 @@ def stage5_outputs(ts_ms, funnel, qualified, rejects, config, open_positions=Non
     append_jsonl(archive_path, {
         "funnel": funnel,
         "qualified": [compact_qualified(row) for row in qualified],
-        "rejects_sample": rejects[:REJECT_SAMPLE_LIMIT],
+        "rejects_sample": _spread_sample(rejects),
         "ts_ms": ts_ms,
     })
     append_recommendations(recommendations_path, qualified, open_positions, ts_ms)

@@ -9,10 +9,10 @@
   "stats24h": {
    "buyOrganicVolume": 3600000,
    "sellOrganicVolume": 3400000,
-   "organicScoreLabel": "high",
    "numTraders": 900,
    "priceChange": 8
-  }
+  },
+  "organicScoreLabel": "high"
  },
  {
   "id": "LowVolMint1111111111111111111111111111111",
@@ -24,10 +24,10 @@
   "stats24h": {
    "buyOrganicVolume": 300000,
    "sellOrganicVolume": 300000,
-   "organicScoreLabel": "high",
    "numTraders": 900,
    "priceChange": 4
-  }
+  },
+  "organicScoreLabel": "high"
  },
  {
   "id": "OneSidedMint11111111111111111111111111111",
@@ -39,10 +39,10 @@
   "stats24h": {
    "buyOrganicVolume": 6000000,
    "sellOrganicVolume": 0,
-   "organicScoreLabel": "high",
    "numTraders": 900,
    "priceChange": 4
-  }
+  },
+  "organicScoreLabel": "high"
  },
  {
   "id": "LowTraderMint1111111111111111111111111111",
@@ -54,10 +54,10 @@
   "stats24h": {
    "buyOrganicVolume": 3000000,
    "sellOrganicVolume": 3000000,
-   "organicScoreLabel": "medium",
    "numTraders": 100,
    "priceChange": 4
-  }
+  },
+  "organicScoreLabel": "medium"
  },
  {
   "id": "TrendingMint11111111111111111111111111111",
@@ -69,10 +69,10 @@
   "stats24h": {
    "buyOrganicVolume": 3000000,
    "sellOrganicVolume": 3000000,
-   "organicScoreLabel": "high",
    "numTraders": 900,
    "priceChange": 35
-  }
+  },
+  "organicScoreLabel": "high"
  },
  {
   "id": "YoungMint1111111111111111111111111111111",
@@ -84,10 +84,10 @@
   "stats24h": {
    "buyOrganicVolume": 3000000,
    "sellOrganicVolume": 3000000,
-   "organicScoreLabel": "high",
    "numTraders": 900,
    "priceChange": 4
-  }
+  },
+  "organicScoreLabel": "high"
  },
  {
   "id": "SecondMint111111111111111111111111111111",
@@ -99,9 +99,9 @@
   "stats24h": {
    "buyOrganicVolume": 4000000,
    "sellOrganicVolume": 3000000,
-   "organicScoreLabel": "medium",
    "numTraders": 700,
    "priceChange": -9
-  }
+  },
+  "organicScoreLabel": "medium"
  }
 ]
