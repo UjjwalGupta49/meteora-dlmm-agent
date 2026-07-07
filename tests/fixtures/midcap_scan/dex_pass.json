@@ -1,0 +1,67 @@
+{
+  "pairs": [
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "So11111111111111111111111111111111111111112"},
+      "pairAddress": "pool_pass_high",
+      "volume": {"h24": 6000000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_pass_low",
+      "volume": {"h24": 4000000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_candidate_token_y",
+      "volume": {"h24": 3500000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_tvl_low",
+      "volume": {"h24": 3000000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_tvl_high",
+      "volume": {"h24": 2000000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DLMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_bin_200",
+      "volume": {"h24": 1000000}
+    },
+    {
+      "chainId": "solana",
+      "dexId": "meteora",
+      "labels": ["DAMM"],
+      "baseToken": {"address": "PassMint111111111111111111111111111111111"},
+      "quoteToken": {"address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+      "pairAddress": "pool_wrong_label",
+      "volume": {"h24": 9000000}
+    }
+  ]
+}
