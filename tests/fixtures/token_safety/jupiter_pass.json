@@ -1,0 +1,21 @@
+[
+  {
+    "id": "TestMint1111111111111111111111111111111",
+    "name": "Fixture Pass Token",
+    "symbol": "FPASS",
+    "mcap": 25000000,
+    "holderCount": 1200,
+    "isVerified": true,
+    "organicScore": 72.5,
+    "organicScoreLabel": "high",
+    "firstPool": {
+      "id": "pool_fixture_pass",
+      "createdAt": "2024-01-01T00:00:00Z"
+    },
+    "audit": {
+      "mintAuthorityDisabled": true,
+      "freezeAuthorityDisabled": true,
+      "topHoldersPercentage": 18.4
+    }
+  }
+]

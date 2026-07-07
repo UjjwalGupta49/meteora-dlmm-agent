@@ -1,0 +1,21 @@
+[
+  {
+    "id": "TestMint1111111111111111111111111111111",
+    "name": "Fixture Fail Authority",
+    "symbol": "FAUTH",
+    "mcap": 25000000,
+    "holderCount": 1200,
+    "isVerified": false,
+    "organicScore": 55.0,
+    "organicScoreLabel": "medium",
+    "firstPool": {
+      "id": "pool_fixture_fail",
+      "createdAt": "2024-01-01T00:00:00Z"
+    },
+    "audit": {
+      "mintAuthorityDisabled": false,
+      "freezeAuthorityDisabled": true,
+      "topHoldersPercentage": 12.0
+    }
+  }
+]

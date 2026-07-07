@@ -1,0 +1,21 @@
+{
+  "score": 9200,
+  "score_normalised": 82,
+  "lpLockedPct": 0,
+  "risks": [
+    {
+      "name": "Mint authority not renounced",
+      "value": "",
+      "description": "Owner can mint unlimited tokens",
+      "score": 5000,
+      "level": "danger"
+    },
+    {
+      "name": "High holder concentration",
+      "value": "45.00%",
+      "description": "Top holders own a large share of supply",
+      "score": 1200,
+      "level": "high"
+    }
+  ]
+}

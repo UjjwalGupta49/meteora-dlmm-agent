@@ -1,0 +1,14 @@
+{
+  "score": 420,
+  "score_normalised": 18,
+  "lpLockedPct": 95.0,
+  "risks": [
+    {
+      "name": "Low Liquidity",
+      "value": "$50000.00",
+      "description": "Moderate liquidity in the token pool",
+      "score": 200,
+      "level": "warn"
+    }
+  ]
+}
