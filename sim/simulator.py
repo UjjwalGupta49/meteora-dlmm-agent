@@ -38,6 +38,37 @@ def _price_in_range(price: float, lower_price: float, upper_price: float) -> boo
     return lower_price <= price <= upper_price
 
 
+def shape_weights(shape: str, n_bins: int) -> list[float]:
+    """Per-bin liquidity weights summing to 1.0.
+
+    Approximations of Meteora SDK deposit shapes (Spot/Curve/BidAsk), not exact
+    replicas. Curve peaks at center and is non-increasing outward; bid_ask is the
+    inverse (non-decreasing from center).
+    """
+    if n_bins <= 0:
+        return []
+    if shape == 'spot':
+        w = 1.0 / n_bins
+        return [w] * n_bins
+    c = (n_bins - 1) / 2.0
+    denom = c + 0.5
+    if shape == 'curve':
+        raw = [max(0.0, 1.0 - abs(i - c) / denom) for i in range(n_bins)]
+    elif shape == 'bid_ask':
+        raw = [abs(i - c) / denom + 0.05 for i in range(n_bins)]
+    else:
+        raise ValueError(f'unknown shape: {shape}')
+    total = sum(raw)
+    return [r / total for r in raw]
+
+
+def _active_bin_index(price: float, lower_price: float, upper_price: float, n_bins: int) -> int:
+    if upper_price <= lower_price:
+        return 0
+    frac = (price - lower_price) / (upper_price - lower_price)
+    return min(n_bins - 1, max(0, int(frac * (n_bins - 1) + 0.5)))
+
+
 def _two_sided_value(entry_value_usd: float, r: float, low_r: float, high_r: float) -> float:
     if r < low_r:
         boundary = entry_value_usd * (2.0 * math.sqrt(low_r)) / (1.0 + low_r)
@@ -108,7 +139,8 @@ def _clean_ticks(ticks: Iterable[dict], entry_ts_ms: int, exit_ts_ms: int | None
 
 
 def simulate_position(ticks, entry_ts_ms, entry_value_usd, side, lower_price, upper_price,
-                      exit_ts_ms=None, cost_per_op_usd=0.15, width_bins=None) -> dict:
+                      exit_ts_ms=None, cost_per_op_usd=0.15, width_bins=None,
+                      shape: str = 'spot') -> dict:
     usable = _clean_ticks(ticks, entry_ts_ms, exit_ts_ms)
     entry_value_usd = float(entry_value_usd)
     lower_price = float(lower_price)
@@ -127,6 +159,7 @@ def simulate_position(ticks, entry_ts_ms, entry_value_usd, side, lower_price, up
     hours_in_range = 0.0
     hours_total = 0.0
     end_ts = exit_ts_ms
+    weights = shape_weights(shape, width_bins) if (width_bins and shape != 'spot') else None
 
     for prev, cur in zip(usable, usable[1:]):
         interval_end = cur['ts_ms'] if end_ts is None else min(cur['ts_ms'], end_ts)
@@ -143,7 +176,11 @@ def simulate_position(ticks, entry_ts_ms, entry_value_usd, side, lower_price, up
             fee_vel = prev['fee_velocity_usd_per_hour']
             depth = prev.get('active_bin_depth_usd')
             if width_bins and depth and depth > 0 and fee_vel > 0:
-                pos_per_bin = entry_value_usd / width_bins
+                if weights is None:
+                    pos_per_bin = entry_value_usd / width_bins
+                else:
+                    bin_idx = _active_bin_index(prev['price'], lower_price, upper_price, width_bins)
+                    pos_per_bin = entry_value_usd * weights[bin_idx]
                 fees += fee_vel * (pos_per_bin / (depth + pos_per_bin)) * dt_hours
                 fee_model_bin_ticks += 1
             else:

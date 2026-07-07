@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sim.simulator import simulate_position, ticks_from_features
+from sim.simulator import simulate_position, ticks_from_features, shape_weights
 
 
 HOUR = 3_600_000
@@ -130,6 +130,92 @@ class SimulatorTests(unittest.TestCase):
         self.assertTrue(ticks[1]["active"])
         self.assertEqual(ticks[1]["active_bin_depth_usd"], 1234.0)
         self.assertEqual(ticks[1]["pool_tvl_usd"], 5000.0)
+
+
+class ShapeWeightsTests(unittest.TestCase):
+    def test_sums_to_one(self):
+        for n in (1, 2, 5, 49):
+            for shape in ('spot', 'curve', 'bid_ask'):
+                weights = shape_weights(shape, n)
+                self.assertEqual(len(weights), n)
+                self.assertAlmostEqual(sum(weights), 1.0, places=12)
+
+    def test_n1_all_shapes(self):
+        for shape in ('spot', 'curve', 'bid_ask'):
+            self.assertEqual(shape_weights(shape, 1), [1.0])
+
+    def test_spot_uniform(self):
+        for n in (2, 5, 49):
+            w = shape_weights('spot', n)
+            self.assertTrue(all(abs(x - 1.0 / n) < 1e-12 for x in w))
+
+    def test_curve_peak_center_symmetric_monotone(self):
+        for n in (5, 49):
+            w = shape_weights('curve', n)
+            c = (n - 1) // 2
+            self.assertEqual(w[c], max(w))
+            for i in range(n // 2):
+                self.assertAlmostEqual(w[i], w[n - 1 - i], places=12)
+            for i in range(c):
+                self.assertLessEqual(w[i], w[i + 1])
+            for i in range(c, n - 1):
+                self.assertGreaterEqual(w[i], w[i + 1])
+
+    def test_bid_ask_edges_symmetric_monotone(self):
+        for n in (5, 49):
+            w = shape_weights('bid_ask', n)
+            c = (n - 1) // 2
+            self.assertGreater(w[0], w[c])
+            self.assertGreater(w[-1], w[c])
+            for i in range(n // 2):
+                self.assertAlmostEqual(w[i], w[n - 1 - i], places=12)
+            for i in range(c):
+                self.assertGreaterEqual(w[i], w[i + 1])
+            for i in range(c, n - 1):
+                self.assertLessEqual(w[i], w[i + 1])
+
+
+class ShapeSimulationTests(unittest.TestCase):
+    def test_spot_shape_regression_byte_equal(self):
+        ticks = [tick(0, 100.0, fee=120.0, tvl=1_000_000.0, active_bin_depth=300.0),
+                 tick(1, 101.0, fee=120.0, tvl=1_000_000.0, active_bin_depth=300.0),
+                 tick(2, 99.0, fee=120.0, tvl=1_000_000.0, active_bin_depth=300.0)]
+        kwargs = dict(
+            ticks=ticks, entry_ts_ms=0, entry_value_usd=400.0, side='two_sided',
+            lower_price=95.0, upper_price=105.0, exit_ts_ms=2 * HOUR,
+            cost_per_op_usd=0.0, width_bins=5,
+        )
+        default = simulate_position(**kwargs)
+        explicit = simulate_position(**kwargs, shape='spot')
+        self.assertEqual(json.dumps(default, sort_keys=True), json.dumps(explicit, sort_keys=True))
+
+    def test_center_path_curve_beats_spot_beats_bid_ask(self):
+        ticks = [tick(0, 100.0, fee=100.0, active_bin_depth=200.0),
+                 tick(1, 100.0, fee=100.0, active_bin_depth=200.0)]
+        common = dict(
+            ticks=ticks, entry_ts_ms=0, entry_value_usd=500.0, side='two_sided',
+            lower_price=90.0, upper_price=110.0, exit_ts_ms=HOUR,
+            cost_per_op_usd=0.0, width_bins=5,
+        )
+        curve = simulate_position(**common, shape='curve')['fees_usd']
+        spot = simulate_position(**common, shape='spot')['fees_usd']
+        bid_ask = simulate_position(**common, shape='bid_ask')['fees_usd']
+        self.assertGreater(curve, spot)
+        self.assertGreater(spot, bid_ask)
+
+    def test_edge_path_bid_ask_beats_spot_beats_curve(self):
+        ticks = [tick(0, 90.0, fee=100.0, active_bin_depth=200.0),
+                 tick(1, 90.0, fee=100.0, active_bin_depth=200.0)]
+        common = dict(
+            ticks=ticks, entry_ts_ms=0, entry_value_usd=500.0, side='two_sided',
+            lower_price=90.0, upper_price=110.0, exit_ts_ms=HOUR,
+            cost_per_op_usd=0.0, width_bins=5,
+        )
+        curve = simulate_position(**common, shape='curve')['fees_usd']
+        spot = simulate_position(**common, shape='spot')['fees_usd']
+        bid_ask = simulate_position(**common, shape='bid_ask')['fees_usd']
+        self.assertGreater(bid_ask, spot)
+        self.assertGreater(spot, curve)
 
 
 if __name__ == "__main__":
