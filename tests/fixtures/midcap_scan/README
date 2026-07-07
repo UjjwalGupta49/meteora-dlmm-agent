@@ -1,0 +1,1 @@
+Fixtures are trimmed, realistic captures shaped after the real APIs: Jupiter Token API v2 (lite-api.jup.ag/tokens/v2/toptraded|toporganicscore), Meteora dlmm-api.meteora.ag/pair/all_with_pagination, Jupiter swap/v1/quote. Field names match the live APIs as of 2026-07-08.

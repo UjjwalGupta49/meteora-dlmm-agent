@@ -1,0 +1,71 @@
+{
+  "data": [
+    {
+      "address": "pool_fees_low",
+      "mint_x": "SecondMint111111111111111111111111111111",
+      "mint_y": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "bin_step": 80,
+      "base_fee_percentage": 0.5,
+      "liquidity": 1000000,
+      "fees_24h": 4000,
+      "trade_volume_24h": 800000,
+      "fees": {
+        "hour_24": 4000
+      }
+    },
+    {
+      "address": "pool_hot_weak_12h",
+      "mint_x": "SecondMint111111111111111111111111111111",
+      "mint_y": "So11111111111111111111111111111111111111112",
+      "bin_step": 80,
+      "base_fee_percentage": 0.5,
+      "liquidity": 1000000,
+      "fees_24h": 12000,
+      "trade_volume_24h": 2400000,
+      "fees": {
+        "min_30": 1000,
+        "hour_1": 900,
+        "hour_4": 4000,
+        "hour_12": 4500,
+        "hour_24": 12000
+      }
+    },
+    {
+      "address": "pool_pass_high",
+      "mint_x": "PassMint111111111111111111111111111111111",
+      "mint_y": "So11111111111111111111111111111111111111112",
+      "bin_step": 80,
+      "base_fee_percentage": 0.5,
+      "liquidity": 1000000,
+      "fees_24h": 30000,
+      "trade_volume_24h": 6000000,
+      "fees": {
+        "min_30": 700,
+        "hour_1": 1300,
+        "hour_4": 7000,
+        "hour_12": 15000,
+        "hour_24": 30000
+      }
+    },
+    {
+      "address": "pool_second_pass",
+      "mint_x": "SecondMint111111111111111111111111111111",
+      "mint_y": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "bin_step": 80,
+      "base_fee_percentage": 0.5,
+      "liquidity": 1000000,
+      "fees_24h": 20000,
+      "trade_volume_24h": 4000000,
+      "fees": {
+        "min_30": 400,
+        "hour_1": 900,
+        "hour_4": 4000,
+        "hour_12": 10000,
+        "hour_24": 20000
+      }
+    }
+  ],
+  "pagination": {
+    "total_pages": 2
+  }
+}
