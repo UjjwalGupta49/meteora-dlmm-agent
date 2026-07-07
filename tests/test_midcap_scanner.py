@@ -155,7 +155,8 @@ class MidcapStageTests(unittest.TestCase):
 
     def test_safety_gate_unavailable_fails_closed_at_qualification(self):
         tokens = passed_tokens()
-        safe, rejects, notes = ms.stage2_safety(tokens, evaluator=None)
+        with mock.patch.object(ms, "import_token_evaluator", return_value=None):
+            safe, rejects, notes = ms.stage2_safety(tokens, evaluator=None)
         self.assertEqual(safe, [])
         self.assertEqual(notes, ["safety_gate_unavailable"])
         self.assertTrue(all(row["reason"] == "gate_unavailable" for row in rejects))
