@@ -63,8 +63,8 @@ def decision_acted_on_position(row: dict, position: str, since_ms: int) -> bool:
     action = row.get('action')
     if row.get('position') == position and action in ('close', 'rebalance', 'claim_fees'):
         return True
-    execution = row.get('execution_status') or {}
-    return bool(execution.get('position') == position and action in ('close', 'rebalance'))
+    execution = row.get('execution_status')
+    return bool(isinstance(execution, dict) and execution.get('position') == position and action in ('close', 'rebalance'))
 
 
 def enforcement_due(

@@ -64,6 +64,15 @@ def check_watcher_health(jobs_path: Path = JOBS_JSON_PATH, runner=subprocess.run
         return {'ok': False, 'unreadable': True, 'error': type(exc).__name__, 'notified': 1}
 
     error_jobs = []
+    seen_names = {job.get('name') for job in jobs}
+    for missing in sorted(WATCHED_JOBS - seen_names):
+        run_notify(
+            runner,
+            'watcher_job_missing',
+            f'{missing}: not present in gateway jobs.json (renamed or deleted?)',
+            f'watcher_job_missing:{missing}',
+        )
+        error_jobs.append(missing)
     for job in jobs:
         name = job.get('name')
         if name not in WATCHED_JOBS or job.get('last_status') != 'error':

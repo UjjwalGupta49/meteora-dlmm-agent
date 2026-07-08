@@ -24,7 +24,7 @@ class WatcherHealthAlertTests(unittest.TestCase):
 
     def test_error_status_notifies_with_job_name(self):
         runner = Runner()
-        path = self.jobs_path({'jobs': [{'name': 'meteora-market-watch', 'last_status': 'error', 'last_error': 'boom'}]})
+        path = self.jobs_path({'jobs': [{'name': 'meteora-market-watch', 'last_status': 'error', 'last_error': 'boom'}, {'name': 'meteora-trade-decision', 'last_status': 'ok'}]})
         result = wh.check_watcher_health(jobs_path=path, runner=runner)
         self.assertEqual(result['notified'], 1)
         cmd = runner.calls[0][0]
@@ -34,7 +34,7 @@ class WatcherHealthAlertTests(unittest.TestCase):
 
     def test_ok_status_does_not_notify(self):
         runner = Runner()
-        path = self.jobs_path({'jobs': [{'name': 'meteora-market-watch', 'last_status': 'ok', 'last_error': 'old'}]})
+        path = self.jobs_path({'jobs': [{'name': 'meteora-market-watch', 'last_status': 'ok', 'last_error': 'old'}, {'name': 'meteora-trade-decision', 'last_status': 'ok'}]})
         result = wh.check_watcher_health(jobs_path=path, runner=runner)
         self.assertEqual(result['notified'], 0)
         self.assertEqual(runner.calls, [])
@@ -74,6 +74,16 @@ class WatcherHealthAlertTests(unittest.TestCase):
         self.assertEqual(result['error'], 'JSONDecodeError')
         self.assertEqual(len(runner.calls), 1)
         self.assertIn('watcher_health_unreadable', runner.calls[0][0])
+
+
+    def test_missing_watched_job_alerts(self):
+        runner = Runner()
+        path = self.jobs_path({'jobs': [{'name': 'meteora-market-watch', 'last_status': 'ok'}]})
+        result = wh.check_watcher_health(jobs_path=path, runner=runner)
+        self.assertIn('meteora-trade-decision', result['error_jobs'])
+        cmd = runner.calls[0][0]
+        self.assertIn('watcher_job_missing', cmd)
+        self.assertIn('watcher_job_missing:meteora-trade-decision', cmd)
 
 
 if __name__ == '__main__':

@@ -17,6 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 JUPITER_SEARCH = "https://lite-api.jup.ag/tokens/v2/search?query="
 RUGCHECK_SUMMARY = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
+# Token-2022 extension scams (confiscatory transfer fee, permanent delegate) are
+# rejected wholesale via the token program id (verified live: rugcheck summary
+# tokenProgram field). Legit Token-2022 mid-caps are rare enough to exclude.
+TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 FAIL_CACHE_MS = 3_600_000
 
 DECISIVE_RISK_NAMES = [
@@ -190,6 +194,7 @@ def _compact_report(jupiter, rugcheck):
         },
         "rugcheck": {
             "score_normalised": rugcheck.get("score_normalised"),
+            "tokenProgram": rugcheck.get("tokenProgram"),
             "risks": [{"name": risk.get("name"), "level": risk.get("level")} for risk in risks if isinstance(risk, dict)],
         },
     }
@@ -246,6 +251,8 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
     score_normalised = rugcheck.get("score_normalised")
     if score_normalised is None:
         reasons.append("rugcheck_score_missing")
+    if rugcheck.get("tokenProgram") == TOKEN_2022_PROGRAM:
+        reasons.append("token_2022_program")
     decisive = _decisive_risk_names(cfg)
     for risk in rugcheck.get("risks") or []:
         if not isinstance(risk, dict):

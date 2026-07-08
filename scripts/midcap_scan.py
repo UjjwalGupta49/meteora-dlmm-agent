@@ -135,12 +135,18 @@ def configured_mints(config, key):
     return [mint for mint in values if isinstance(mint, str) and mint]
 
 
+DEFAULT_DISCOVERY_QUOTE_MINTS = ("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "So11111111111111111111111111111111111111112")
+DEFAULT_EXECUTABLE_QUOTE_MINTS = ("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",)
+
+
 def quote_mints(config):
-    return set(configured_mints(config, "discovery_quote_mints"))
+    mints = set(configured_mints(config, "discovery_quote_mints"))
+    return mints or set(DEFAULT_DISCOVERY_QUOTE_MINTS)
 
 
 def executable_quote_mints(config):
-    return set(configured_mints(config, "executable_quote_mints"))
+    mints = set(configured_mints(config, "executable_quote_mints"))
+    return mints or set(DEFAULT_EXECUTABLE_QUOTE_MINTS)
 
 
 def usdc_mint(config, limits):
