@@ -357,10 +357,11 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms, mint_account=None):
     score_normalised = rugcheck.get("score_normalised")
     if score_normalised is None:
         reasons.append("rugcheck_score_missing")
-    reported_t22 = TOKEN_2022_PROGRAM in (rugcheck.get("tokenProgram"), jupiter.get("tokenProgram"))
     owner = _mint_owner(mint_account)
-    if reported_t22 and not (owner and _mint_info(mint_account) is not None):
-        reasons.append("token_2022_unverifiable")
+    if not (owner and _mint_info(mint_account) is not None):
+        # Mint account unreadable: the program/extension question cannot be
+        # answered, so fail closed (matches the gate's unreachable-API rule).
+        reasons.append("mint_state_unverifiable")
     elif owner == TOKEN_2022_PROGRAM:
         allowlist = _token_2022_allowlist(cfg)
         for extension in _mint_extensions(mint_account):
@@ -378,20 +379,6 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms, mint_account=None):
     return reasons
 
 
-def _needs_mint_account(jupiter, rugcheck):
-    # Either source naming Token-2022 triggers the on-chain read; rugcheck and
-    # Jupiter have each omitted fields the other carried.
-    if TOKEN_2022_PROGRAM in (rugcheck.get("tokenProgram"), jupiter.get("tokenProgram")):
-        return True
-    audit = jupiter.get("audit") if isinstance(jupiter.get("audit"), dict) else None
-    if not isinstance(audit, dict):
-        return True
-    return not (
-        isinstance(audit.get("mintAuthorityDisabled"), bool)
-        and isinstance(audit.get("freezeAuthorityDisabled"), bool)
-    )
-
-
 def _evaluate_token_impl(mint, *, http=None, rpc_post=None, now_ms=None, config=None):
     cfg = load_config(config)
     force = bool(isinstance(config, dict) and config.get("force"))
@@ -403,15 +390,16 @@ def _evaluate_token_impl(mint, *, http=None, rpc_post=None, now_ms=None, config=
     fetch = http or http_json
     jupiter = _fetch_jupiter(mint, fetch)
     rugcheck = _fetch_rugcheck(mint, fetch)
-    mint_account = None
-    if _needs_mint_account(jupiter, rugcheck):
-        post = rpc_post or rpc_post_json
-        rpc_url = str(cfg.get("rpc_url") or DEFAULT_RPC_URL)
+    # Always read the mint account on a cache miss: the Token-2022 check keys
+    # off the actual on-chain owner, never off rugcheck/Jupiter self-reporting
+    # (both have omitted tokenProgram in the wild).
+    post = rpc_post or rpc_post_json
+    rpc_url = str(cfg.get("rpc_url") or DEFAULT_RPC_URL)
 
-        def post_payload(payload):
-            return post(rpc_url, payload)
+    def post_payload(payload):
+        return post(rpc_url, payload)
 
-        mint_account = _fetch_mint_account(mint, post_payload)
+    mint_account = _fetch_mint_account(mint, post_payload)
     report = _compact_report(jupiter, rugcheck, mint_account)
     reasons = _evaluate_checks(jupiter, rugcheck, cfg, now_ms, mint_account)
     verdict = _verdict(mint, not reasons, reasons, now_ms, report)

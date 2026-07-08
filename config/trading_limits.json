@@ -41,9 +41,9 @@
   "token_safety": {
     "cache_hours": 6,
     "max_top_holders_pct": 90,
-    "min_age_hours": 48,
+    "min_age_hours": 24,
     "min_holder_count": 500,
-    "min_mcap_usd": 10000000
+    "min_mcap_usd": 5000000
   },
   "universe": {
     "allowed_mints": {

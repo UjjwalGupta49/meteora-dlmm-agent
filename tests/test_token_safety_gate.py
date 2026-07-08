@@ -97,6 +97,11 @@ def rpc_failure(url, payload):
     raise OSError("rpc down")
 
 
+def clean_rpc():
+    """Healthy classic-SPL mint with revoked authorities (the common case)."""
+    return rpc_with_account(mint_account(mint_authority=None, freeze_authority=None))
+
+
 class TokenSafetyGateTests(unittest.TestCase):
     def setUp(self):
         self.old_root = ts.ROOT
@@ -111,8 +116,8 @@ class TokenSafetyGateTests(unittest.TestCase):
 
     def test_all_pass_stable_report_hash(self):
         http = http_from_fixtures("jupiter_pass.json", "rugcheck_pass.json")
-        first = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
-        second = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        first = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
+        second = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(first["passed"])
         self.assertEqual(first["reasons"], [])
         self.assertTrue(second["passed"])
@@ -120,7 +125,7 @@ class TokenSafetyGateTests(unittest.TestCase):
 
     def test_mint_authority_enabled_fails(self):
         http = http_from_fixtures("jupiter_fail_authority.json", "rugcheck_pass.json")
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("mint_authority_enabled", verdict["reasons"])
 
@@ -138,13 +143,13 @@ class TokenSafetyGateTests(unittest.TestCase):
         rows = load_fixture("jupiter_pass.json")
         rows[0]["audit"]["topHoldersPercentage"] = 91
         http = patch_jupiter(rows, "rugcheck_pass.json")
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("top_holders_pct_exceeded", verdict["reasons"])
 
         rows[0]["audit"]["topHoldersPercentage"] = 90
         http = patch_jupiter(rows, "rugcheck_pass.json")
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
 
     def test_token_age_threshold(self):
@@ -152,14 +157,14 @@ class TokenSafetyGateTests(unittest.TestCase):
         young_ms = NOW_MS - int(23 * 3_600_000)
         rows[0]["firstPool"]["createdAt"] = datetime.fromtimestamp(young_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         http = patch_jupiter(rows, "rugcheck_pass.json")
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("token_too_young", verdict["reasons"])
 
         old_ms = NOW_MS - int(25 * 3_600_000)
         rows[0]["firstPool"]["createdAt"] = datetime.fromtimestamp(old_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         http = patch_jupiter(rows, "rugcheck_pass.json")
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
 
     def test_token_2022_allowlisted_extensions_and_null_authorities_pass(self):
@@ -247,7 +252,7 @@ class TokenSafetyGateTests(unittest.TestCase):
             config={"force": True},
         )
         self.assertFalse(verdict["passed"])
-        self.assertIn("token_2022_unverifiable", verdict["reasons"])
+        self.assertIn("mint_state_unverifiable", verdict["reasons"])
 
     def test_classic_spl_missing_jupiter_authorities_uses_onchain_fallback(self):
         rows = load_fixture("jupiter_pass.json")
@@ -278,7 +283,7 @@ class TokenSafetyGateTests(unittest.TestCase):
         self.assertTrue(verdict["passed"])
         self.assertEqual(verdict["reasons"], [])
         self.assertEqual(verdict["report"]["authority_source"], "jupiter")
-        self.assertEqual(rpc_post.calls, [])
+        self.assertEqual(len(rpc_post.calls), 1)  # always fetched; jupiter still decides
 
     def test_token_2022_allowlist_override_honored(self):
         rows = load_fixture("jupiter_pass.json")
@@ -309,6 +314,7 @@ class TokenSafetyGateTests(unittest.TestCase):
         verdict = ts.evaluate_token(
             MINT,
             http=patch_jupiter(rows, "rugcheck_pass.json"),
+            rpc_post=clean_rpc(),
             now_ms=NOW_MS,
             config={"force": True},
         )
@@ -333,7 +339,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rugcheck
             raise RuntimeError(f"unexpected_url:{url}")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
         self.assertEqual(verdict["reasons"], [])
         rugcheck_reasons = [r for r in verdict["reasons"] if r.startswith("rugcheck_")]
@@ -359,7 +365,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rugcheck
             raise RuntimeError(f"unexpected_url:{url}")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("rugcheck_mint_authority_still_enabled", verdict["reasons"])
 
@@ -377,10 +383,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rugcheck
             raise RuntimeError(f"unexpected_url:{url}")
 
-        verdict = ts.evaluate_token(
-            MINT,
-            http=http,
-            now_ms=NOW_MS,
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS,
             config={"force": True, "decisive_risk_names": ["Custom decisive risk"]},
         )
         self.assertFalse(verdict["passed"])
@@ -400,7 +403,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rugcheck
             raise RuntimeError(f"unexpected_url:{url}")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
         self.assertEqual(verdict["reasons"], [])
 
@@ -431,7 +434,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rugcheck
             raise RuntimeError(f"unexpected_url:{url}")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("rugcheck_mint_authority_still_enabled", verdict["reasons"])
         self.assertNotIn("rugcheck_risk_high", verdict["reasons"])
@@ -457,7 +460,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rugcheck
             raise RuntimeError(f"unexpected_url:{url}")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
         self.assertEqual(verdict["reasons"], [])
 
@@ -469,7 +472,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 return rows
             raise OSError("rugcheck down")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertEqual(verdict["reasons"], ["rugcheck_unreachable"])
 
@@ -479,7 +482,7 @@ class TokenSafetyGateTests(unittest.TestCase):
                 raise OSError("jupiter down")
             return load_fixture("rugcheck_pass.json")
 
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertEqual(verdict["reasons"], ["token_stats_unreachable"])
 
@@ -491,10 +494,10 @@ class TokenSafetyGateTests(unittest.TestCase):
             calls["n"] += 1
             return http(url)
 
-        first = ts.evaluate_token(MINT, http=counting_http, now_ms=NOW_MS, config={"force": True})
+        first = ts.evaluate_token(MINT, http=counting_http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertTrue(first["passed"])
         start_calls = calls["n"]
-        second = ts.evaluate_token(MINT, http=counting_http, now_ms=NOW_MS + 1_000)
+        second = ts.evaluate_token(MINT, http=counting_http, rpc_post=clean_rpc(), now_ms=NOW_MS + 1_000)
         self.assertTrue(second["passed"])
         self.assertEqual(calls["n"], start_calls)
 
@@ -506,13 +509,13 @@ class TokenSafetyGateTests(unittest.TestCase):
             calls["n"] += 1
             return http(url)
 
-        first = ts.evaluate_token(MINT, http=counting_http, now_ms=NOW_MS, config={"force": True})
+        first = ts.evaluate_token(MINT, http=counting_http, rpc_post=clean_rpc(), now_ms=NOW_MS, config={"force": True})
         self.assertFalse(first["passed"])
         self.assertEqual(calls["n"], 2)
-        second = ts.evaluate_token(MINT, http=counting_http, now_ms=NOW_MS + 30 * 60_000)
+        second = ts.evaluate_token(MINT, http=counting_http, rpc_post=clean_rpc(), now_ms=NOW_MS + 30 * 60_000)
         self.assertFalse(second["passed"])
         self.assertEqual(calls["n"], 2)
-        third = ts.evaluate_token(MINT, http=counting_http, now_ms=NOW_MS + 61 * 60_000)
+        third = ts.evaluate_token(MINT, http=counting_http, rpc_post=clean_rpc(), now_ms=NOW_MS + 61 * 60_000)
         self.assertFalse(third["passed"])
         self.assertEqual(calls["n"], 4)
 
@@ -656,6 +659,39 @@ class NanAndBoolFailClosedTests(unittest.TestCase):
         reasons = ts._evaluate_checks(token, rug, ts.DEFAULT_CONFIG, 0, None)
         self.assertIn('mcap_unknown', reasons)
         self.assertIn('top_holders_pct_unknown', reasons)
+
+    def test_hidden_token_2022_caught_via_onchain_owner(self):
+        # Neither rugcheck nor Jupiter reports the token program and Jupiter's
+        # audit is complete — the on-chain owner must still drive the
+        # extension check (reviewer finding: no reliance on self-reporting).
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {"score_normalised": 50, "risks": []}
+        rpc_post = rpc_with_account(mint_account(
+            owner=ts.TOKEN_2022_PROGRAM,
+            extensions=["metadataPointer", "tokenMetadata", "permanentDelegate"],
+        ))
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter_and_rugcheck(rows, rugcheck),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertFalse(verdict["passed"])
+        self.assertIn("token_2022_extension_permanentDelegate", verdict["reasons"])
+
+    def test_gate_bars_not_stricter_than_scanner_classes(self):
+        # The user-owned trading_limits gate floors must never re-reject what
+        # the scanner's loosest class admits (reviewer finding 1).
+        import json as _json
+        repo = Path(__file__).parents[1]
+        limits = _json.loads((repo / "config" / "trading_limits.json").read_text())
+        scan = _json.loads((repo / "config" / "midcap_scan.json").read_text())
+        gate = dict(ts.DEFAULT_CONFIG)
+        gate.update(limits.get("token_safety") or {})
+        self.assertLessEqual(gate["min_age_hours"], scan["min_age_hours"])
+        class_mcaps = [c["min_mcap_usd"] for c in scan["classes"].values()]
+        self.assertLessEqual(gate["min_mcap_usd"], min(scan["min_mcap_usd"], *class_mcaps))
 
 
 if __name__ == "__main__":

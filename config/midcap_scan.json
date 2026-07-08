@@ -14,7 +14,6 @@
       "recommended_max_position_usd": 100
     },
     "runner": {
-      "min_age_days": 7,
       "min_mcap_usd": 10000000,
       "min_raw_volume_24h_usd": 3000000,
       "min_projected_fee_tvl_pct_day": 1.5,

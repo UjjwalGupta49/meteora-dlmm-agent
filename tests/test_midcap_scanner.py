@@ -153,6 +153,27 @@ class MidcapStageTests(unittest.TestCase):
         self.assertEqual(flow[0]["organic_score_label"], "low")
         self.assertNotIn("organic_score_label", {row["reason"] for row in rejects})
 
+    def test_class_boundary_exactly_seven_days_is_runner(self):
+        token = scan_token("EDGE", 7 * 24, 12000000, 4000000, 4000000)
+        intake, _ = ms.stage0_intake([token], limits(), NOW_MS, config=config())
+        self.assertEqual(intake[0]["token_class"], "runner")
+        just_under = scan_token("UNDER", 7 * 24 - 1, 12000000, 12000000, 12000000)
+        intake, _ = ms.stage0_intake([just_under], limits(), NOW_MS, config=config())
+        self.assertEqual(intake[0]["token_class"], "narrative")
+
+    def test_missing_classes_config_falls_back_to_backstops_not_zero(self):
+        # config/midcap_scan.json is reflection-editable; a mangled classes
+        # section must degrade to DEFAULT_CLASS_BARS, never to zero bars.
+        cfg = config()
+        del cfg["classes"]
+        token = scan_token("TINY", 30, 6000000, 30000, 20000)  # $50k raw volume
+        intake, _ = ms.stage0_intake([token], limits(), NOW_MS, config=cfg)
+        self.assertEqual(intake[0]["token_class"], "narrative")
+        flow, rejects = ms.stage1_flow(intake, cfg)
+        self.assertEqual(flow, [])
+        reasons = {row["reason"] for row in rejects}
+        self.assertIn("low_raw_volume", reasons)
+
     def test_stage1_missing_price_change_rejects(self):
         token = {
             "id": "NoPriceChangeMint111111111111111111111111",

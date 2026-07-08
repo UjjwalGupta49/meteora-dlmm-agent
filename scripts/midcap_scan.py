@@ -165,6 +165,27 @@ def scanner_intake_bars(config):
     }
 
 
+# Hardcoded backstops for the class bars: config/midcap_scan.json is
+# reflection-editable, so a mangled `classes` section must degrade to these,
+# never to zero-valued bars.
+DEFAULT_CLASS_BARS = {
+    "narrative": {
+        "min_mcap_usd": 5_000_000,
+        "min_raw_volume_24h_usd": 10_000_000,
+        "min_projected_fee_tvl_pct_day": 3.0,
+        "net_pnl_stop_pct": -8,
+        "recommended_max_position_usd": 100,
+    },
+    "runner": {
+        "min_mcap_usd": 10_000_000,
+        "min_raw_volume_24h_usd": 3_000_000,
+        "min_projected_fee_tvl_pct_day": 1.5,
+        "net_pnl_stop_pct": -10,
+        "recommended_max_position_usd": 200,
+    },
+}
+
+
 def token_classes(config):
     classes = (config or {}).get("classes")
     return classes if isinstance(classes, dict) else {}
@@ -173,6 +194,12 @@ def token_classes(config):
 def token_class_config(config, token_class):
     row = token_classes(config).get(token_class)
     return row if isinstance(row, dict) else {}
+
+
+def class_bar(config, token_class, key):
+    # Unknown class falls back to the stricter runner backstop, never to zero.
+    backstop = (DEFAULT_CLASS_BARS.get(token_class) or DEFAULT_CLASS_BARS["runner"]).get(key)
+    return number(token_class_config(config, token_class).get(key), backstop)
 
 
 def token_age_ms(token, ts_ms):
@@ -188,12 +215,14 @@ def token_class_for_age(age_ms, config):
     return "narrative" if age_ms < max_age_days * 24 * 60 * 60 * 1000 else "runner"
 
 
-def class_threshold(config, token_class, key, default=0.0):
-    return number(token_class_config(config, token_class).get(key), default)
-
-
 def token_stop_pct(config, token_class):
-    return class_threshold(config, token_class, "net_pnl_stop_pct", number((config or {}).get("default_net_pnl_stop_pct")))
+    configured = token_class_config(config, token_class).get("net_pnl_stop_pct")
+    if configured is not None:
+        return number(configured, -10)
+    fallback = (config or {}).get("default_net_pnl_stop_pct")
+    if fallback is not None:
+        return number(fallback, -10)
+    return class_bar(config, token_class, "net_pnl_stop_pct") or -10
 
 
 def token_max_position_usd(config, token_class):
@@ -283,19 +312,18 @@ def stage1_flow(tokens, config):
     for token in tokens:
         mint = token_id(token)
         token_class = token.get("token_class")
-        cls = token_class_config(config, token_class)
         stats = token.get("stats24h") or {}
-        buy = number(stats.get("buyVolume", stats.get("buyOrganicVolume")))
-        sell = number(stats.get("sellVolume", stats.get("sellOrganicVolume")))
+        buy = number(stats.get("buyVolume")) or number(stats.get("buyOrganicVolume"))
+        sell = number(stats.get("sellVolume")) or number(stats.get("sellOrganicVolume"))
         label = token.get("organicScoreLabel")  # top-level field on the token, NOT in stats24h
         traders = number(stats.get("numTraders"))
         price_change = number(stats.get("priceChange"))
         token["organic_score_label"] = label
         passed = True
-        if token_mcap(token) < number(cls.get("min_mcap_usd")):
+        if token_mcap(token) < class_bar(config, token_class, "min_mcap_usd"):
             reject(rejects, mint, "flow", "mcap_below_class_minimum")
             passed = False
-        if buy + sell < number(cls.get("min_raw_volume_24h_usd")):
+        if buy + sell < class_bar(config, token_class, "min_raw_volume_24h_usd"):
             reject(rejects, mint, "flow", "low_raw_volume")
             passed = False
         if sell == 0 or not (ratio_lo <= buy / sell <= ratio_hi):
@@ -510,7 +538,9 @@ def pool_rejection_reason(pool, config, token_class=None):
     if number(fees.get("24h")) < number(config.get("min_pool_fees_24h_usd")):
         return "low_pool_fees"
     projection = pool_projection(pool)
-    projection_bar = class_threshold(config, token_class, "min_projected_fee_tvl_pct_day", number(config.get("min_projected_fee_tvl_pct_day")))
+    projection_bar = class_bar(config, token_class, "min_projected_fee_tvl_pct_day")
+    if projection_bar is None:
+        projection_bar = number(config.get("min_projected_fee_tvl_pct_day"), 1.5)
     if projection is None or projection[0] < projection_bar:
         return "low_projected_fee_tvl"
     return None
