@@ -23,6 +23,17 @@ def pending_record(age_hours=12.0, status='unknown', manual=True):
     }
 
 
+def rebalance_record(age_hours=12.0, status='unknown', step='remove'):
+    record = pending_record(age_hours=age_hours, status=status)
+    record.update({
+        'idempotency_key': 'rebalance-1',
+        'operation_key': 'rebalance-op',
+        'action': 'rebalance',
+        'step': step,
+    })
+    return record
+
+
 class PendingExpiryTests(unittest.TestCase):
     def run_reconcile(self, record, rpc_status):
         with tempfile.TemporaryDirectory() as td:
@@ -70,12 +81,88 @@ class PendingExpiryTests(unittest.TestCase):
             finally:
                 ex.ROOT = old
 
+    def run_reconcile_signature_mock(self, record, rpc_side_effect):
+        with tempfile.TemporaryDirectory() as td:
+            old = ex.ROOT
+            ex.ROOT = Path(td)
+            (ex.ROOT / 'state').mkdir(); (ex.ROOT / 'logs').mkdir(); (ex.ROOT / 'config').mkdir()
+            (ex.ROOT / 'state/pending_transactions.json').write_text(json.dumps([record]))
+            (ex.ROOT / 'config/trading_limits.json').write_text(json.dumps({
+                'max_usd_per_position': 250, 'emergency_stop_path': 'state/emergency_stop',
+                'max_data_age_seconds': 180, 'max_source_price_disagreement_bps': 75,
+                'min_sol_fee_reserve': 0.25}))
+            try:
+                with mock.patch.object(ex, 'rpc_signature_status', side_effect=rpc_side_effect) as rpc:
+                    retained = ex.reconcile_pending()
+                queue = []
+                qp = ex.ROOT / 'state/attention_queue.jsonl'
+                if qp.exists():
+                    queue = [json.loads(l) for l in qp.read_text().splitlines() if l.strip()]
+                archived = []
+                lp = ex.ROOT / 'logs/executions.jsonl'
+                if lp.exists():
+                    archived = [json.loads(l) for l in lp.read_text().splitlines() if l.strip()]
+                return retained, queue, archived, rpc.call_count
+            finally:
+                ex.ROOT = old
+
     def test_old_not_found_pending_expires_and_queues_attention(self):
         retained, queue, archived = self.run_reconcile(pending_record(age_hours=12), rpc_status=None)
         self.assertEqual(retained, [], 'dropped record must leave pending')
         self.assertEqual(len(queue), 1)
         self.assertEqual(queue[0]['kind'], 'pending_expired_dropped')
         self.assertTrue(any(a.get('record', {}).get('status') == 'expired_dropped' for a in archived))
+
+    def test_old_rebalance_remove_not_found_expires_once_and_archives(self):
+        retained, queue, archived = self.run_reconcile(rebalance_record(age_hours=12), rpc_status=None)
+        self.assertEqual(retained, [], 'expired rebalance remove must leave pending')
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]['kind'], 'pending_expired_dropped')
+        self.assertTrue(any(a.get('record', {}).get('status') == 'expired_dropped' for a in archived))
+
+    def test_already_expired_dropped_rebalance_archives_without_attention(self):
+        record = rebalance_record(age_hours=12, status='expired_dropped')
+        record['signatures'][0]['status'] = 'not_found'
+        record['resolution'] = {'kind': 'expired_dropped'}
+
+        retained, queue, archived, signature_calls = self.run_reconcile_signature_mock(
+            record,
+            AssertionError('terminal records must not query signature status'),
+        )
+
+        self.assertEqual(retained, [])
+        self.assertEqual(queue, [])
+        self.assertEqual(signature_calls, 0)
+        self.assertTrue(any(a.get('record', {}).get('status') == 'expired_dropped' for a in archived))
+
+    def test_rebalance_add_ready_is_still_retained(self):
+        record = rebalance_record(age_hours=12, status='rebalance_add_ready', step='add')
+        record['signatures'] = []
+        record['transaction_count'] = None
+
+        retained, queue, archived, signature_calls = self.run_reconcile_signature_mock(
+            record,
+            AssertionError('ready rebalance add should not query signature status'),
+        )
+
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(retained[0]['status'], 'rebalance_add_ready')
+        self.assertEqual(queue, [])
+        self.assertEqual(archived, [])
+        self.assertEqual(signature_calls, 0)
+
+    def test_terminal_non_rebalance_confirmed_archives_without_signature_query(self):
+        record = pending_record(age_hours=1, status='confirmed')
+
+        retained, queue, archived, signature_calls = self.run_reconcile_signature_mock(
+            record,
+            AssertionError('terminal records must not query signature status'),
+        )
+
+        self.assertEqual(retained, [])
+        self.assertEqual(queue, [])
+        self.assertEqual(signature_calls, 0)
+        self.assertTrue(any(a.get('record', {}).get('status') == 'confirmed' for a in archived))
 
     def test_fresh_not_found_pending_is_retained(self):
         retained, queue, _ = self.run_reconcile(pending_record(age_hours=1), rpc_status=None)

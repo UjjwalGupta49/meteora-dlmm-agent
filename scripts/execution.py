@@ -438,84 +438,87 @@ def reconcile_pending():
     retained = []
     for original in rows:
         record = dict(original)
+        terminal_at_start = record.get("status") in TERMINAL_STATUSES
         signatures = [dict(item) for item in record.get("signatures", [])]
-        for item in signatures:
-            signature = item.get("signature")
-            if not signature or item.get("status") in ("confirmed", "failed"):
-                continue
-            status = rpc_signature_status(signature)
-            item["confirmation"] = status
-            if status and status.get("err"):
-                item["status"] = "failed"
-            elif status and status.get("confirmationStatus") in ("confirmed", "finalized"):
-                item["status"] = "confirmed"
-            elif status is None:
-                # searchTransactionHistory=True and still not found: the chain
-                # has no trace of this signature.
-                item["status"] = "not_found"
-            else:
-                item["status"] = "unknown"
+        if not terminal_at_start:
+            for item in signatures:
+                signature = item.get("signature")
+                if not signature or item.get("status") in ("confirmed", "failed"):
+                    continue
+                status = rpc_signature_status(signature)
+                item["confirmation"] = status
+                if status and status.get("err"):
+                    item["status"] = "failed"
+                elif status and status.get("confirmationStatus") in ("confirmed", "finalized"):
+                    item["status"] = "confirmed"
+                elif status is None:
+                    # searchTransactionHistory=True and still not found: the chain
+                    # has no trace of this signature.
+                    item["status"] = "not_found"
+                else:
+                    item["status"] = "unknown"
         record["signatures"] = signatures
         fill_confirmed_signature_fees(record)
         expected = int(record.get("transaction_count") or 0)
         confirmed = confirmed_signature_count(record)
         failed = any(item.get("status") == "failed" for item in signatures)
 
-        if failed:
-            record["status"] = "failed"
-            record["manual_review_required"] = True
-        elif expected and confirmed == expected and len(signatures) == expected:
-            if record.get("action") == "rebalance" and record.get("step") == "remove":
-                history = dict(record.get("step_history") or {})
-                history["remove"] = {"transaction_count": expected, "signatures": signatures, "confirmed_at_ms": int(time.time() * 1000)}
-                record["step_history"] = history
-                record["status"] = "rebalance_add_ready"
-                record["step"] = "add"
-                record["remove_confirmed_at_ms"] = int(time.time() * 1000)
-                record["transaction_count"] = None
-                record["next_index"] = 0
-                record["signatures"] = []
-            elif record.get("action") == "rebalance" and record.get("step") == "add":
-                history = dict(record.get("step_history") or {})
-                history["add"] = {"transaction_count": expected, "signatures": signatures, "confirmed_at_ms": int(time.time() * 1000)}
-                record["step_history"] = history
-                record["status"] = "completed"
-                record["step"] = "complete"
-            else:
-                record["status"] = "confirmed"
-        elif signatures:
-            all_not_found = all(item.get("status") == "not_found" for item in signatures)
-            expiry_hours = float(limits().get("pending_unknown_expiry_hours", PENDING_UNKNOWN_EXPIRY_HOURS_DEFAULT))
-            age_ms = int(time.time() * 1000) - int(record.get("created_at_ms") or 0)
-            if all_not_found and age_ms > expiry_hours * 3600 * 1000:
-                # Chain-definitive: blockhash lifetime is ~1-2 minutes; a
-                # signature absent from history hours later never landed and
-                # never can. Resolve instead of blocking forever.
-                record["status"] = "expired_dropped"
-                record["resolution"] = {
-                    "kind": "expired_dropped",
-                    "resolved_at_ms": int(time.time() * 1000),
-                    "detail": "all signatures not found via searchTransactionHistory after expiry window; transaction can no longer land",
-                    "human_review_recommended": True,
-                }
-                append_jsonl(Path("state/attention_queue.jsonl"), {
-                    "kind": "pending_expired_dropped",
-                    "ts_ms": int(time.time() * 1000),
-                    "idempotency_key": record.get("idempotency_key"),
-                    "action": record.get("action"),
-                    "pool": record.get("pool"),
-                    "position": record.get("position"),
-                    "note": "Dropped transaction auto-resolved by reconcile; verify position/wallet state at your convenience. Trading was not paused.",
-                })
-            else:
-                record["status"] = "partial" if confirmed else "unknown"
-                record["next_index"] = len(signatures)
+        if not terminal_at_start:
+            if failed:
+                record["status"] = "failed"
+                record["manual_review_required"] = True
+            elif expected and confirmed == expected and len(signatures) == expected:
+                if record.get("action") == "rebalance" and record.get("step") == "remove":
+                    history = dict(record.get("step_history") or {})
+                    history["remove"] = {"transaction_count": expected, "signatures": signatures, "confirmed_at_ms": int(time.time() * 1000)}
+                    record["step_history"] = history
+                    record["status"] = "rebalance_add_ready"
+                    record["step"] = "add"
+                    record["remove_confirmed_at_ms"] = int(time.time() * 1000)
+                    record["transaction_count"] = None
+                    record["next_index"] = 0
+                    record["signatures"] = []
+                elif record.get("action") == "rebalance" and record.get("step") == "add":
+                    history = dict(record.get("step_history") or {})
+                    history["add"] = {"transaction_count": expected, "signatures": signatures, "confirmed_at_ms": int(time.time() * 1000)}
+                    record["step_history"] = history
+                    record["status"] = "completed"
+                    record["step"] = "complete"
+                else:
+                    record["status"] = "confirmed"
+            elif signatures:
+                all_not_found = all(item.get("status") == "not_found" for item in signatures)
+                expiry_hours = float(limits().get("pending_unknown_expiry_hours", PENDING_UNKNOWN_EXPIRY_HOURS_DEFAULT))
+                age_ms = int(time.time() * 1000) - int(record.get("created_at_ms") or 0)
+                if all_not_found and age_ms > expiry_hours * 3600 * 1000:
+                    # Chain-definitive: blockhash lifetime is ~1-2 minutes; a
+                    # signature absent from history hours later never landed and
+                    # never can. Resolve instead of blocking forever.
+                    record["status"] = "expired_dropped"
+                    record["resolution"] = {
+                        "kind": "expired_dropped",
+                        "resolved_at_ms": int(time.time() * 1000),
+                        "detail": "all signatures not found via searchTransactionHistory after expiry window; transaction can no longer land",
+                        "human_review_recommended": True,
+                    }
+                    append_jsonl(Path("state/attention_queue.jsonl"), {
+                        "kind": "pending_expired_dropped",
+                        "ts_ms": int(time.time() * 1000),
+                        "idempotency_key": record.get("idempotency_key"),
+                        "action": record.get("action"),
+                        "pool": record.get("pool"),
+                        "position": record.get("position"),
+                        "note": "Dropped transaction auto-resolved by reconcile; verify position/wallet state at your convenience. Trading was not paused.",
+                    })
+                else:
+                    record["status"] = "partial" if confirmed else "unknown"
+                    record["next_index"] = len(signatures)
         refresh_total_fee_lamports(record)
         if record.get("status") in ("confirmed", "completed"):
             fill_sol_delta_lamports(record)
 
         sync_invalidation_registry_from_record(record)
-        if record.get("action") == "rebalance" and record.get("status") not in ("completed", "failed"):
+        if record.get("action") == "rebalance" and record.get("status") not in TERMINAL_STATUSES:
             retained.append(record)
         elif record.get("status") in TERMINAL_STATUSES:
             archive_record(record)
