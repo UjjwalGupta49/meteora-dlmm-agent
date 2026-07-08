@@ -4,9 +4,9 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
 - Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **1 open** `two_sided_spot_lp`: **ANCx** EoWX6hVh r24 two-sided ~$260 in-range active-at-bin (post-4oDBT recenter; 12h pred ≥0.079/h). **6F4r** D3d2ruhJ **closed** on invalidation_breach (4.08h econ-OOR); post_close_review journaled. F2Bst rebalance pending **expired_dropped** archival only.
+- Portfolio: **1 open** `two_sided_spot_lp`: **ANCx** EoWX6h r24 ~$259 in-range active-at-bin; live **~0.22/h** position fees (>>0.002 floor; 12h pred ≥0.079/h tracking). **6F4r** closed invalidation; F2Bst pending **expired_dropped** only.
 - Pending: none blocking live ops.
-- **Primary grade:** pnl_vs_hold_hype ~-$26.3; 24h delta +$25.9. Next: EoWX6h low_velocity **6h grace** vs 0.002/h floor; **active_portfolio_review** for redeploy freed ~$257; claims when book >$3.
+- **Latest wake (fee_velocity_change + entry_opportunity 4vQax):** hold EoWX6h (~0.22/h, in-range active-at-bin); **declined 4vQax add** — position_sizer recommended_usd=0 (fixed_cost_check edge*lifetime $0.72<$0.88); pool fee -53% is context not position earnings. Claims wait (<$0.15).
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18
