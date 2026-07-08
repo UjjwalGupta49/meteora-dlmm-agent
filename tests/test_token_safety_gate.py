@@ -47,6 +47,56 @@ def patch_jupiter(jupiter_payload, rugcheck_name="rugcheck_pass.json"):
     return http
 
 
+def patch_jupiter_and_rugcheck(jupiter_payload, rugcheck_payload):
+    def http(url):
+        if "jup.ag/tokens/v2/search" in url:
+            return jupiter_payload
+        if "rugcheck.xyz" in url:
+            return rugcheck_payload
+        raise RuntimeError(f"unexpected_url:{url}")
+
+    return http
+
+
+def mint_account(owner="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", extensions=None, mint_authority=None, freeze_authority=None):
+    info = {
+        "mintAuthority": mint_authority,
+        "freezeAuthority": freeze_authority,
+    }
+    if extensions is not None:
+        info["extensions"] = [{"extension": name} for name in extensions]
+    return {
+        "owner": owner,
+        "data": {
+            "parsed": {
+                "type": "mint",
+                "info": info,
+            }
+        },
+    }
+
+
+def rpc_with_account(account, expected_url=ts.DEFAULT_RPC_URL):
+    calls = []
+
+    def rpc_post(url, payload):
+        calls.append((url, payload))
+        if url != expected_url:
+            raise AssertionError(f"unexpected_rpc_url:{url}")
+        if payload.get("method") != "getAccountInfo":
+            raise AssertionError(f"unexpected_rpc_method:{payload.get('method')}")
+        if payload.get("params", [None])[0] != MINT:
+            raise AssertionError(f"unexpected_rpc_mint:{payload.get('params')}")
+        return {"jsonrpc": "2.0", "result": {"value": account}, "id": payload.get("id")}
+
+    rpc_post.calls = calls
+    return rpc_post
+
+
+def rpc_failure(url, payload):
+    raise OSError("rpc down")
+
+
 class TokenSafetyGateTests(unittest.TestCase):
     def setUp(self):
         self.old_root = ts.ROOT
@@ -78,7 +128,7 @@ class TokenSafetyGateTests(unittest.TestCase):
         rows = load_fixture("jupiter_pass.json")
         rows[0] = {k: v for k, v in rows[0].items() if k != "audit"}
         http = patch_jupiter(rows, "rugcheck_pass.json")
-        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        verdict = ts.evaluate_token(MINT, http=http, rpc_post=rpc_failure, now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("mint_authority_unknown", verdict["reasons"])
         self.assertIn("freeze_authority_unknown", verdict["reasons"])
@@ -99,18 +149,171 @@ class TokenSafetyGateTests(unittest.TestCase):
 
     def test_token_age_threshold(self):
         rows = load_fixture("jupiter_pass.json")
-        young_ms = NOW_MS - int(47 * 3_600_000)
+        young_ms = NOW_MS - int(23 * 3_600_000)
         rows[0]["firstPool"]["createdAt"] = datetime.fromtimestamp(young_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         http = patch_jupiter(rows, "rugcheck_pass.json")
         verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("token_too_young", verdict["reasons"])
 
-        old_ms = NOW_MS - int(49 * 3_600_000)
+        old_ms = NOW_MS - int(25 * 3_600_000)
         rows[0]["firstPool"]["createdAt"] = datetime.fromtimestamp(old_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         http = patch_jupiter(rows, "rugcheck_pass.json")
         verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
+
+    def test_token_2022_allowlisted_extensions_and_null_authorities_pass(self):
+        rows = load_fixture("jupiter_pass.json")
+        rows[0]["audit"] = {"topHoldersPercentage": 18.4}
+        rugcheck = {
+            "score_normalised": 50,
+            "tokenProgram": ts.TOKEN_2022_PROGRAM,
+            "risks": [],
+        }
+        rpc_url = "https://rpc.example"
+        rpc_post = rpc_with_account(
+            mint_account(
+                owner=ts.TOKEN_2022_PROGRAM,
+                extensions=["metadataPointer", "tokenMetadata"],
+                mint_authority=None,
+                freeze_authority=None,
+            ),
+            expected_url=rpc_url,
+        )
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter_and_rugcheck(rows, rugcheck),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={"force": True, "rpc_url": rpc_url},
+        )
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(verdict["reasons"], [])
+        self.assertEqual(verdict["report"]["token_program"], ts.TOKEN_2022_PROGRAM)
+        self.assertEqual(verdict["report"]["extensions"], ["metadataPointer", "tokenMetadata"])
+        self.assertEqual(verdict["report"]["authority_source"], "onchain")
+        self.assertEqual(len(rpc_post.calls), 1)
+
+    def test_token_2022_permanent_delegate_rejected(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {"score_normalised": 50, "tokenProgram": ts.TOKEN_2022_PROGRAM, "risks": []}
+        rpc_post = rpc_with_account(
+            mint_account(
+                owner=ts.TOKEN_2022_PROGRAM,
+                extensions=["metadataPointer", "permanentDelegate"],
+                mint_authority=None,
+                freeze_authority=None,
+            )
+        )
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter_and_rugcheck(rows, rugcheck),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertFalse(verdict["passed"])
+        self.assertIn("token_2022_extension_permanentDelegate", verdict["reasons"])
+
+    def test_token_2022_transfer_fee_config_rejected(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {"score_normalised": 50, "tokenProgram": ts.TOKEN_2022_PROGRAM, "risks": []}
+        rpc_post = rpc_with_account(
+            mint_account(
+                owner=ts.TOKEN_2022_PROGRAM,
+                extensions=["transferFeeConfig", "metadataPointer"],
+                mint_authority=None,
+                freeze_authority=None,
+            )
+        )
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter_and_rugcheck(rows, rugcheck),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertFalse(verdict["passed"])
+        self.assertIn("token_2022_extension_transferFeeConfig", verdict["reasons"])
+
+    def test_token_2022_rpc_failure_is_unverifiable(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {"score_normalised": 50, "tokenProgram": ts.TOKEN_2022_PROGRAM, "risks": []}
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter_and_rugcheck(rows, rugcheck),
+            rpc_post=rpc_failure,
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertFalse(verdict["passed"])
+        self.assertIn("token_2022_unverifiable", verdict["reasons"])
+
+    def test_classic_spl_missing_jupiter_authorities_uses_onchain_fallback(self):
+        rows = load_fixture("jupiter_pass.json")
+        rows[0]["audit"] = {"topHoldersPercentage": 18.4}
+        rpc_post = rpc_with_account(mint_account(mint_authority=None, freeze_authority=None))
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter(rows, "rugcheck_pass.json"),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertTrue(verdict["passed"])
+        self.assertNotIn("mint_authority_unknown", verdict["reasons"])
+        self.assertNotIn("freeze_authority_unknown", verdict["reasons"])
+        self.assertEqual(verdict["report"]["authority_source"], "onchain")
+
+    def test_classic_spl_present_jupiter_authorities_take_precedence(self):
+        rows = load_fixture("jupiter_pass.json")
+        rpc_post = rpc_with_account(mint_account(mint_authority="LiveMintAuthority", freeze_authority=None))
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter(rows, "rugcheck_pass.json"),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(verdict["reasons"], [])
+        self.assertEqual(verdict["report"]["authority_source"], "jupiter")
+        self.assertEqual(rpc_post.calls, [])
+
+    def test_token_2022_allowlist_override_honored(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {"score_normalised": 50, "tokenProgram": ts.TOKEN_2022_PROGRAM, "risks": []}
+        rpc_post = rpc_with_account(
+            mint_account(
+                owner=ts.TOKEN_2022_PROGRAM,
+                extensions=["metadataPointer", "permanentDelegate"],
+                mint_authority=None,
+                freeze_authority=None,
+            )
+        )
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter_and_rugcheck(rows, rugcheck),
+            rpc_post=rpc_post,
+            now_ms=NOW_MS,
+            config={
+                "force": True,
+                "token_2022_extension_allowlist": ["metadataPointer", "permanentDelegate"],
+            },
+        )
+        self.assertTrue(verdict["passed"])
+
+    def test_organic_score_label_low_no_longer_rejected(self):
+        rows = load_fixture("jupiter_pass.json")
+        rows[0]["organicScoreLabel"] = "low"
+        verdict = ts.evaluate_token(
+            MINT,
+            http=patch_jupiter(rows, "rugcheck_pass.json"),
+            now_ms=NOW_MS,
+            config={"force": True},
+        )
+        self.assertTrue(verdict["passed"])
+        self.assertNotIn("organic_score_label_invalid", verdict["reasons"])
 
     def test_ownership_risks_only_pass_rugcheck_leg(self):
         rows = load_fixture("jupiter_pass.json")
@@ -450,7 +653,7 @@ class NanAndBoolFailClosedTests(unittest.TestCase):
         token['mcap'] = float('nan')
         token['audit']['topHoldersPercentage'] = True
         import scripts.token_safety as ts
-        reasons = ts._evaluate_checks(token, rug, ts.DEFAULT_CONFIG, 0)
+        reasons = ts._evaluate_checks(token, rug, ts.DEFAULT_CONFIG, 0, None)
         self.assertIn('mcap_unknown', reasons)
         self.assertIn('top_holders_pct_unknown', reasons)
 
