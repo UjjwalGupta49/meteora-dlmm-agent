@@ -294,3 +294,42 @@ direct script execution; dual-path import for any intra-repo import in a cron sc
 cannot — build it into every multi-stage screen and run the tool live once before deploy.
 (4) Fresh-context adversarial reviewers with attack mandates found live-capital defects in 7
 of 9 branches that both the implementer's tests and my first-pass review missed.
+
+## Case 12 — The 6-hour silent outage and the unpassable gate (2026-07-08)
+
+**Problem.** Post-deploy audit ~9h after fleet7 found: (1) the trader wrapper had crashed on
+every tick for ~6 hours — `health_alerts()` (telemetry) hit a decisions row whose
+`execution_status` was a string (the LLM's historical norm, ~130 rows) and died BEFORE
+`enforce_invalidations()` and the LLM decision trigger, while all three positions sat out of
+range in a falling market; nothing paged. (2) The token-safety gate had rejected 100% of
+candidates across 6 scans — scanner precision (a core metric) had zero data.
+
+**Investigation.** Funnel telemetry + rejects sampling localized the gate failure in minutes:
+rugcheck 'danger' ownership risks fire on essentially every real token (AMM pools and CEX
+wallets ARE top holders — ANSEM 63%, CARDS 82% on Jupiter's pools-inclusive metric), making
+blanket danger-rejection structurally unpassable AND redundant with our own numeric bar. The
+wrapper crash was found via the gateway job's last_error (full traceback), not via any alert.
+
+**Interventions (fleet8, PR #94).** Emergency live hotfix within minutes (defensive parsing +
+telemetry steps fail open), then permanent: wrapper mirror + enforcer got the same guards (the
+final-round reviewer found the IDENTICAL crash shape in the safety enforcer itself); journal
+coerces execution_status to dict and appends atomically; a 15-min watcher-health pager (job
+error / unreadable / missing-job all page); gate recalibrated on live evidence (name-based
+decisive risks, Token-2022 program rejected wholesale, holder bar 30→90 for the
+pools-inclusive metric, stables/LSTs excluded at intake); scanner admits SOL-quoted pools for
+discovery+paper only, recommendations and the live packet stay USDC-executable.
+
+**Measured outcome.** Wrapper rc=0 on real ticks; pager quiet-healthy; first token PASSED the
+gate (CARDS — pools then honestly rejected on TVL band); ANSEM caught by the new Token-2022
+rule; 500 tests green on VM. Precision-metric data flow: pending — first qualified pool +
+paper grades over the coming days.
+
+**Reusable lessons.** (1) Classify EVERY function in the tick path: telemetry that can crash
+before a safety step is a fail-closed bug even if the code "only logs" — wrap telemetry, keep
+safety unconditional, and page when safety steps fail. (2) A gate that rejects 100% of a
+population is miscalibrated until proven otherwise — check the metric's SEMANTICS against the
+population (Jupiter's topHoldersPercentage includes pools; LP-Army's 10-35% doctrine is for
+pool-excluded metrics). (3) The same defect ships in multiple copies (wrapper + enforcer had
+identical parsing) — grep for the pattern everywhere before closing the incident. (4) An
+unpaged failure mode will be found only by audit; every cron that guards money needs an
+external watchdog, not self-reporting.
