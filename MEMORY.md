@@ -4,9 +4,9 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
 - Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **3 open** `two_sided_spot_lp`: **ANCx** 4oDBT88 ~$266.5 (**active-at-bin**, low latest position_fee_velocity ~$0.001/h); **F2Bst** FSeTsxP2 ~$233.2 (**downside OOR**, HYPE-only, do not touch while pending unknown); **6F4r** D3d2ruhJ ~$263.5 (**active-at-bin**, latest position_fee_velocity ~$0.228/h). Wallet/inventory from wake: **hype_share** ~41.3% / USDC exposure ~$702.0.
-- Pending: **rebalance** FSeTsxP2 remove **unknown** after reconcile (manual_review; signature still `not_found` as of 2026-07-07 — blocks touching that F2Bst position/operation only). Do not duplicate F2Bst remove until pending expires_dropped or manual clear; manage other positions normally.
-- **Primary grade:** equity vs hold-HYPE still negative (~-$44.7 on latest alpha scoreboard), 24h delta improved (+$15.6); active 6F4r is earning, ANCx is active but low-fee on latest packet, and F2Bst is pending-blocked; new adds require sizer/cost clearance and distinct thesis.
+- Portfolio: **3 open** `two_sided_spot_lp`: **ANCx** 4oDBT88 ~$261, **F2Bst** FSeTsxP2 ~$226, **6F4r** D3d2ruhJ ~$257; all formally/economically **downside-OOR** (active below owned liquidity), HYPE-only stacks, ~$0.01/h position fee velocity each. Wallet: SOL ~0.53, USDC ~$428, HYPE share ~63.6%.
+- Pending: F2Bst rebalance remove **expired_dropped** (reconciled; sig not_found) — does not globally block; skip duplicate F2Bst remove/resume until manual clear or fresh intent.
+- **Primary grade:** pnl_vs_hold_hype ~-$26; 24h delta +$26. **entry_opportunity** DXfn woke trader but `position_sizer` **recommended_usd=0** (fixed_cost_check) — deliberate USDC posture vs thin-edge 4th pool. Multi-leg OOR management deferred to **active_portfolio_review** (cooldown-suppressed); 6F4r rebalance remove sim OK on fresh packet when portfolio review runs.
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18
@@ -35,6 +35,7 @@
 - Batch claims on `active_portfolio_review` when claim-check verdict claim (not per-wake micro-claims).
 - Expired `inventory_posture` requires restore or fresh journal — stale USDC-in-LP thesis does not auto-renew.
 - Watcher `entry_opportunity` can fire when `position_sizer` fixed_cost_check still returns 0 — journal no_action with sizer trace.
+- If executor returns `stale_or_missing_market_packet` despite a recent gate wake, do not bypass or retry live submission in the LLM job; record hold/no_action and wait for the next watcher packet.
 - Rapid rally after downside-OOR recenter can flip to upside-OOR USDC stack within minutes — cooldown-exempt OOR rebalance required (HrSNL pattern 2026-07-07).
 - Rebalance remove `not_found` leaves position on-chain — hold/manage other legs; no duplicate remove until pending expires_dropped or manual clear.
 

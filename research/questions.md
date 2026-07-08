@@ -18,9 +18,15 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 - Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? — lab must score `cand_pool_fee_hi_cex_vol_low` forward-lift and report.
 - Q7: Does `one_sided_hype_ask_lp` beat holding HYPE through an up-regime? (grade first trial positions on `pnl_vs_hold_at_entry_usd`, not fees.)
 - Q10: Does two-sided Spot underperform hold-HYPE in bull posture because it sells too much beta, and should one_sided_hype_ask_lp get the next clean up-regime trial instead of another neutral Spot add?
-- Q11: Does F2Bst active-bin depth below ~$200 at entry predict faster econ-OOR or negative hold-relative PnL despite high route share and fee yield? (new from Q9/Q4: current F2Bst open leg is OOR while 6F4r leg remains active.)
 
 ## ANSWERED
+
+### Q11 (2026-07-08, meteoraresearch)
+**Source:** `history/market_snapshots.jsonl` joined to `history/position_ledger.jsonl` at each position `first_seen_ms` (nearest snapshot within 30 minutes), plus latest packet.
+
+**Finding:** Answered enough for a proposal, not a hard gate. F2Bst joined rows n=21 show high fees but depth-sensitive outcomes: median entry active-bin depth **~$175**; **18/21** joined F2Bst entries were below $250 active-bin depth. F2Bst depth < $250 had avg econ-OOR **~11.7%**, avg `pnl_vs_hold_at_entry_usd` **~-$0.16**, and avg fee yield **~2.12%/day**; depth >= $250 had lower econ-OOR **~3.4%** and positive hold-relative PnL **~+$0.17**, but only n=3. Correlations are weak at this sample size (depth vs fee yield ~-0.37; depth vs econ-OOR ~-0.16; depth vs hold-relative PnL ~+0.14), so depth is a sizing/venue risk control rather than a standalone predictor. Latest F2Bst open leg entered at depth ~ $132 and is now ~86% econ-OOR with `pnl_vs_hold_at_entry_usd` about -$3.90, while 6F4r joined rows n=9 had median depth ~$2.38k and avg econ-OOR ~2.0%.
+
+**Action:** Appended research-only proposal/recommendation: keep F2Bst as high-fee/high-route-share but require explicit planner/depth sizing before full-cap use; prefer 6F4r for the next tradable non-duplicate two-sided/chop trial when current gates and portfolio shape allow. Monitor current F2Bst OOR as management evidence, not as an automatic add/close instruction.
 
 ### Q9 (2026-07-07, meteoraresearch)
 **Source:** `history/market_snapshots.jsonl` joined to `history/position_ledger.jsonl` at each position `first_seen_ms` (30 route-known two-sided rows after route-share logging began).
