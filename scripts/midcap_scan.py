@@ -29,11 +29,12 @@ METEORA_POOL_URL = "https://dlmm.datapi.meteora.ag/pools/"
 JUP_QUOTE_URL = "https://lite-api.jup.ag/swap/v1/quote"
 USER_AGENT = "meteora-agent/1.0"
 
-# Keep these in sync with scripts.token_safety defaults; stage2 lets that gate
-# load user-owned trading_limits by passing config=None.
-DEFAULT_MIN_AGE_HOURS = 48
-DEFAULT_MIN_MCAP_USD = 10_000_000
+# Scanner-owned intake defaults. Stage2 still lets token_safety load user-owned
+# trading_limits by passing config=None.
+DEFAULT_MIN_AGE_HOURS = 24
+DEFAULT_MIN_MCAP_USD = 5_000_000
 DEFAULT_EXCLUDED_TAGS = frozenset({"lst", "original-lst", "stable", "stablecoin"})
+DEFAULT_NARRATIVE_MAX_AGE_DAYS = 7
 USDC_DECIMALS = 6
 DEXSCREENER_MAX_POOLS_PER_TOKEN = 6
 QUOTE_SLIPPAGE_BPS = 50
@@ -156,12 +157,48 @@ def usdc_mint(config, limits):
     return ((limits.get("universe") or {}).get("allowed_mints") or {}).get("USDC")
 
 
-def token_safety_bars(limits):
-    cfg = limits.get("token_safety") or {}
+def scanner_intake_bars(config):
+    config = config or {}
     return {
-        "min_age_hours": number(cfg.get("min_age_hours"), DEFAULT_MIN_AGE_HOURS),
-        "min_mcap_usd": number(cfg.get("min_mcap_usd"), DEFAULT_MIN_MCAP_USD),
+        "min_age_hours": number(config.get("min_age_hours"), DEFAULT_MIN_AGE_HOURS),
+        "min_mcap_usd": number(config.get("min_mcap_usd"), DEFAULT_MIN_MCAP_USD),
     }
+
+
+def token_classes(config):
+    classes = (config or {}).get("classes")
+    return classes if isinstance(classes, dict) else {}
+
+
+def token_class_config(config, token_class):
+    row = token_classes(config).get(token_class)
+    return row if isinstance(row, dict) else {}
+
+
+def token_age_ms(token, ts_ms):
+    created_at = parse_created_at_ms((token.get("firstPool") or {}).get("createdAt"))
+    if created_at is None:
+        return None
+    return ts_ms - created_at
+
+
+def token_class_for_age(age_ms, config):
+    narrative = token_class_config(config, "narrative")
+    max_age_days = number(narrative.get("max_age_days"), DEFAULT_NARRATIVE_MAX_AGE_DAYS)
+    return "narrative" if age_ms < max_age_days * 24 * 60 * 60 * 1000 else "runner"
+
+
+def class_threshold(config, token_class, key, default=0.0):
+    return number(token_class_config(config, token_class).get(key), default)
+
+
+def token_stop_pct(config, token_class):
+    return class_threshold(config, token_class, "net_pnl_stop_pct", number((config or {}).get("default_net_pnl_stop_pct")))
+
+
+def token_max_position_usd(config, token_class):
+    value = token_class_config(config, token_class).get("recommended_max_position_usd")
+    return number(value, None)
 
 
 def excluded_tags(config):
@@ -212,7 +249,7 @@ def stage0_intake(tokens, limits, ts_ms=None, config=None):
     ts_ms = ts_ms if ts_ms is not None else now_ms()
     seen, out, rejects = set(), [], []
     core_mints = universe_mints(limits)
-    bars = token_safety_bars(limits)
+    bars = scanner_intake_bars(config)
     drop_tags = excluded_tags(config)
     for token in tokens or []:
         mint = token_id(token)
@@ -226,37 +263,40 @@ def stage0_intake(tokens, limits, ts_ms=None, config=None):
         if isinstance(tags, list) and drop_tags.intersection(tags):
             reject(rejects, mint, "intake", "excluded_token_class")
             continue
-        created_at = parse_created_at_ms((token.get("firstPool") or {}).get("createdAt"))
-        if created_at is None or ts_ms - created_at < bars["min_age_hours"] * 60 * 60 * 1000:
+        age_ms = token_age_ms(token, ts_ms)
+        if age_ms is None or age_ms < bars["min_age_hours"] * 60 * 60 * 1000:
             reject(rejects, mint, "intake", "too_young")
             continue
         if token_mcap(token) < bars["min_mcap_usd"]:
             reject(rejects, mint, "intake", "low_mcap")
             continue
+        token["token_class"] = token_class_for_age(age_ms, config)
         out.append(token)
     return out, rejects
 
 
 def stage1_flow(tokens, config):
     out, rejects = [], []
-    min_volume = number(config.get("min_organic_volume_24h_usd"))
     min_traders = number(config.get("min_traders_24h"))
-    max_change = number(config.get("max_abs_price_change_24h_pct"))
+    max_pump = number(config.get("max_price_pump_24h_pct"))
     ratio_lo, ratio_hi = [number(v) for v in config.get("buy_sell_ratio_band", [0, 0])]
     for token in tokens:
         mint = token_id(token)
+        token_class = token.get("token_class")
+        cls = token_class_config(config, token_class)
         stats = token.get("stats24h") or {}
-        buy = number(stats.get("buyOrganicVolume"))
-        sell = number(stats.get("sellOrganicVolume"))
+        buy = number(stats.get("buyVolume", stats.get("buyOrganicVolume")))
+        sell = number(stats.get("sellVolume", stats.get("sellOrganicVolume")))
         label = token.get("organicScoreLabel")  # top-level field on the token, NOT in stats24h
         traders = number(stats.get("numTraders"))
         price_change = number(stats.get("priceChange"))
+        token["organic_score_label"] = label
         passed = True
-        if buy + sell < min_volume:
-            reject(rejects, mint, "flow", "low_organic_volume")
+        if token_mcap(token) < number(cls.get("min_mcap_usd")):
+            reject(rejects, mint, "flow", "mcap_below_class_minimum")
             passed = False
-        if label not in ("medium", "high"):
-            reject(rejects, mint, "flow", "organic_score_label")
+        if buy + sell < number(cls.get("min_raw_volume_24h_usd")):
+            reject(rejects, mint, "flow", "low_raw_volume")
             passed = False
         if sell == 0 or not (ratio_lo <= buy / sell <= ratio_hi):
             reject(rejects, mint, "flow", "buy_sell_ratio")
@@ -267,8 +307,8 @@ def stage1_flow(tokens, config):
         if "priceChange" not in stats or stats.get("priceChange") is None:
             reject(rejects, mint, "flow", "missing_price_change")
             passed = False
-        if abs(price_change) > max_change:
-            reject(rejects, mint, "flow", "price_change")
+        if price_change > max_pump:
+            reject(rejects, mint, "flow", "price_pumped")
             passed = False
         if passed:
             out.append(token)
@@ -434,6 +474,10 @@ def build_pool_candidate(token, pool, config, quote_mint):
         "mint": mint,
         "symbol": token_symbol(token),
         "mcap": token_mcap(token),
+        "token_class": token.get("token_class"),
+        "net_pnl_stop_pct": token_stop_pct(config, token.get("token_class")),
+        "recommended_max_position_usd": token_max_position_usd(config, token.get("token_class")),
+        "organic_score_label": token.get("organic_score_label", token.get("organicScoreLabel")),
         "pool": pool_address(pool),
         "bin_step": integer(pool_config.get("bin_step")),
         "base_fee_pct": number(pool_config.get("base_fee_pct")),
@@ -449,7 +493,7 @@ def build_pool_candidate(token, pool, config, quote_mint):
     }
 
 
-def pool_rejection_reason(pool, config):
+def pool_rejection_reason(pool, config, token_class=None):
     tvl_lo, tvl_hi = [number(v) for v in config.get("pool_tvl_band_usd", [0, 0])]
     bin_lo, bin_hi = [number(v) for v in config.get("bin_step_band", [0, 0])]
     fee_lo, fee_hi = [number(v) for v in config.get("base_fee_band_pct", [0, 0])]
@@ -466,7 +510,8 @@ def pool_rejection_reason(pool, config):
     if number(fees.get("24h")) < number(config.get("min_pool_fees_24h_usd")):
         return "low_pool_fees"
     projection = pool_projection(pool)
-    if projection is None or projection[0] < number(config.get("min_projected_fee_tvl_pct_day")):
+    projection_bar = class_threshold(config, token_class, "min_projected_fee_tvl_pct_day", number(config.get("min_projected_fee_tvl_pct_day")))
+    if projection is None or projection[0] < projection_bar:
         return "low_projected_fee_tvl"
     return None
 
@@ -503,7 +548,7 @@ def stage3_pools(tokens, config, limits, token_pools_fetcher=None, pool_fetcher=
             if token_address(pool, "token_y") != quote_mint:
                 reject(rejects, mint, "pool", "candidate_not_quote_token_y")
                 continue
-            reason = pool_rejection_reason(pool, config)
+            reason = pool_rejection_reason(pool, config, token.get("token_class"))
             if reason is not None:
                 key = (mint, reason)
                 if key not in seen_reject:
@@ -609,12 +654,16 @@ def compact_qualified(row):
     out = {
         "acceleration": row["acceleration"],
         "mint": row["mint"],
+        "net_pnl_stop_pct": row.get("net_pnl_stop_pct"),
+        "organic_score_label": row.get("organic_score_label"),
         "pool": row["pool"],
         "price_impact_bps": row["price_impact_bps"],
         "projected_fee_tvl_pct_day": row["projected_fee_tvl_pct_day"],
         "quote_mint": row["quote_mint"],
+        "recommended_max_position_usd": row.get("recommended_max_position_usd"),
         "safety_report_hash": row["safety_report_hash"],
         "symbol": row["symbol"],
+        "token_class": row.get("token_class"),
         "windows_partial": row["windows_partial"],
     }
     if "depth_unverified" in row:
@@ -705,12 +754,16 @@ def append_recommendations(path: Path, qualified, open_positions, ts_ms, executa
             "expires_at_ms": ts_ms + RECOMMENDATION_TTL_MS,
             "kind": "consider_enter",
             "mint": row["mint"],
+            "net_pnl_stop_pct": row.get("net_pnl_stop_pct"),
+            "organic_score_label": row.get("organic_score_label"),
             "pool": row["pool"],
             "projected_fee_tvl_pct_day": row["projected_fee_tvl_pct_day"],
             "quote_mint": row["quote_mint"],
             "recommended_action": "consider_enter",
+            "recommended_max_position_usd": row.get("recommended_max_position_usd"),
             "source": "midcap_scan",
             "status": "active",
+            "token_class": row.get("token_class"),
             "ts_ms": ts_ms,
         })
         recent.add(row["pool"])
