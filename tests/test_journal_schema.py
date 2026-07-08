@@ -43,6 +43,35 @@ class JournalSchemaTests(unittest.TestCase):
     def test_executions_kind_is_not_validated(self):
         journal.append('executions', {'action':'enter'})
         self.assertEqual(self.rows('executions')[0]['action'], 'enter')
+    def test_execution_status_string_is_coerced_to_note(self):
+        journal.append('decisions', {'action':'hold','wake_reasons':['x'],'rationale':'r','execution_status':'submitted manually'})
+        self.assertEqual(self.rows()[0]['execution_status'], {'note':'submitted manually'})
+    def test_execution_status_dict_passes_through(self):
+        status={'submitted':False,'command':'python3 scripts/execution.py enter'}
+        journal.append('decisions', {'action':'hold','wake_reasons':['x'],'rationale':'r','execution_status':status})
+        self.assertEqual(self.rows()[0]['execution_status'], status)
+    def test_execution_status_none_and_absent_are_untouched(self):
+        journal.append('decisions', {'action':'hold','wake_reasons':['x'],'rationale':'r','execution_status':None})
+        journal.append('decisions', {'action':'hold','wake_reasons':['y'],'rationale':'r'})
+        rows=self.rows()
+        self.assertIsNone(rows[0]['execution_status'])
+        self.assertNotIn('execution_status', rows[1])
+    def test_execution_status_weird_type_is_coerced_to_repr_note(self):
+        journal.append('decisions', {'action':'hold','wake_reasons':['x'],'rationale':'r','execution_status':['unexpected','shape']})
+        self.assertEqual(self.rows()[0]['execution_status'], {'note':repr(['unexpected','shape'])[:200]})
+    def test_append_writes_newline_terminated_parseable_lines(self):
+        journal.append('decisions', {'action':'hold','wake_reasons':['x'],'rationale':'r'})
+        path=journal.ROOT/'logs/decisions.jsonl'
+        first=path.read_bytes()
+        self.assertTrue(first.endswith(b'\n'))
+        self.assertEqual(len(first.splitlines()), 1)
+        journal.append('decisions', {'action':'hold','wake_reasons':['y'],'rationale':'r'})
+        data=path.read_bytes()
+        self.assertTrue(data.endswith(b'\n'))
+        lines=data.splitlines()
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            json.loads(line)
     def test_inventory_posture_cli_valid_writes_state_file(self):
         payload={'reason':'underweight until momentum fades','review_at_ms':1_000_000+3600000,'target_hype_share_pct':60,'invalidation':{'metric':'hype_price_usd','op':'>','value':10}}
         with mock.patch.object(journal.time, 'time', return_value=1000.0), mock.patch('sys.argv', ['journal.py','inventory_posture','--json',json.dumps(payload)]), mock.patch('sys.stdout', io.StringIO()):
