@@ -34,6 +34,7 @@ SOL_MINT = "So11111111111111111111111111111111111111112"
 # load user-owned trading_limits by passing config=None.
 DEFAULT_MIN_AGE_HOURS = 48
 DEFAULT_MIN_MCAP_USD = 10_000_000
+DEFAULT_EXCLUDED_TAGS = frozenset({"lst", "original-lst", "stable", "stablecoin"})
 USDC_DECIMALS = 6
 DEXSCREENER_MAX_POOLS_PER_TOKEN = 6
 QUOTE_SLIPPAGE_BPS = 50
@@ -150,6 +151,13 @@ def token_safety_bars(limits):
     }
 
 
+def excluded_tags(config):
+    tags = (config or {}).get("excluded_tags")
+    if isinstance(tags, list) and tags:
+        return frozenset(str(tag) for tag in tags)
+    return DEFAULT_EXCLUDED_TAGS
+
+
 def parse_created_at_ms(value):
     if isinstance(value, (int, float)):
         return int(value if value > 10_000_000_000 else value * 1000)
@@ -187,11 +195,12 @@ def fetch_intake_tokens(http=http_json):
     return rows
 
 
-def stage0_intake(tokens, limits, ts_ms=None):
+def stage0_intake(tokens, limits, ts_ms=None, config=None):
     ts_ms = ts_ms if ts_ms is not None else now_ms()
     seen, out, rejects = set(), [], []
     core_mints = universe_mints(limits)
     bars = token_safety_bars(limits)
+    drop_tags = excluded_tags(config)
     for token in tokens or []:
         mint = token_id(token)
         if not isinstance(mint, str) or not mint or mint in seen:
@@ -199,6 +208,10 @@ def stage0_intake(tokens, limits, ts_ms=None):
         seen.add(mint)
         if mint in core_mints:
             reject(rejects, mint, "intake", "core_mint")
+            continue
+        tags = token.get("tags")
+        if isinstance(tags, list) and drop_tags.intersection(tags):
+            reject(rejects, mint, "intake", "excluded_token_class")
             continue
         created_at = parse_created_at_ms((token.get("firstPool") or {}).get("createdAt"))
         if created_at is None or ts_ms - created_at < bars["min_age_hours"] * 60 * 60 * 1000:
@@ -703,7 +716,7 @@ def scan_once(ts_ms=None, http=http_json, evaluator=None, token_pools_fetcher=No
     timings = {}
 
     t0 = time.monotonic()
-    intake, r = stage0_intake(fetch_intake_tokens(http), limits, ts_ms)
+    intake, r = stage0_intake(fetch_intake_tokens(http), limits, ts_ms, config=config)
     rejects.extend(r)
     timings["intake_ms"] = int((time.monotonic() - t0) * 1000)
 
