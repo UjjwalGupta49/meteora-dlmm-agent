@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +22,26 @@ def config():
     return json.loads((Path(__file__).parents[1] / "config" / "midcap_scan.json").read_text())
 
 
+def created_at_hours_ago(hours):
+    return datetime.fromtimestamp((NOW_MS - hours * 60 * 60 * 1000) / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def scan_token(symbol, age_hours, mcap, buy_volume, sell_volume, price_change=4, label="high"):
+    return {
+        "id": f"{symbol}Mint11111111111111111111111111111111",
+        "symbol": symbol,
+        "mcap": mcap,
+        "firstPool": {"createdAt": created_at_hours_ago(age_hours)},
+        "organicScoreLabel": label,
+        "stats24h": {
+            "buyVolume": buy_volume,
+            "sellVolume": sell_volume,
+            "numTraders": 900,
+            "priceChange": price_change,
+        },
+    }
+
+
 def limits():
     return {
         "token_safety": {"min_age_hours": 48, "min_mcap_usd": 10000000},
@@ -32,8 +53,9 @@ def limits():
 
 
 def passed_tokens():
-    tokens, _ = ms.stage0_intake(fixture("tokens_toptraded.json"), limits(), NOW_MS)
+    tokens, _ = ms.stage0_intake(fixture("tokens_toptraded.json"), limits(), NOW_MS, config=config())
     flow, _ = ms.stage1_flow(tokens, config())
+    flow = [token for token in flow if token["id"] in {"PassMint111111111111111111111111111111111", "SecondMint111111111111111111111111111111"}]
     for token in flow:
         token["safety"] = {"passed": True, "reasons": [], "report_hash": "hash_" + token["symbol"]}
     return flow
@@ -78,16 +100,79 @@ class MidcapStageTests(unittest.TestCase):
         self.assertEqual(intake[0]["symbol"], "NOTAGS")
         self.assertEqual(rejects, [])
 
+    def test_stage0_uses_config_intake_age_mcap_and_classifies(self):
+        old_limits = {
+            **limits(),
+            "token_safety": {"min_age_hours": 48, "min_mcap_usd": 10000000},
+        }
+        age_30h = scan_token("AGE30", 30, 6000000, 6000000, 6000000)
+        age_20h = scan_token("AGE20", 20, 6000000, 6000000, 6000000)
+        low_mcap = scan_token("LOWMCAP", 30, 4000000, 6000000, 6000000)
+        intake, rejects = ms.stage0_intake([age_30h, age_20h, low_mcap], old_limits, NOW_MS, config=config())
+        self.assertEqual([token["symbol"] for token in intake], ["AGE30"])
+        self.assertEqual(intake[0]["token_class"], "narrative")
+        self.assertIn((age_20h["id"], "too_young"), {(row["mint"], row["reason"]) for row in rejects})
+        self.assertIn((low_mcap["id"], "low_mcap"), {(row["mint"], row["reason"]) for row in rejects})
+
     def test_stage1_rejection_reasons_are_individual(self):
-        intake, intake_rejects = ms.stage0_intake(fixture("tokens_toptraded.json"), limits(), NOW_MS)
+        intake, intake_rejects = ms.stage0_intake(fixture("tokens_toptraded.json"), limits(), NOW_MS, config=config())
         flow, rejects = ms.stage1_flow(intake, config())
-        self.assertEqual({token["symbol"] for token in flow}, {"PASS", "SECOND"})
+        self.assertEqual({token["symbol"] for token in flow}, {"PASS", "SECOND", "TREND"})
         reasons = {(row["mint"], row["reason"]) for row in rejects}
-        self.assertIn(("LowVolMint1111111111111111111111111111111", "low_organic_volume"), reasons)
+        self.assertIn(("LowVolMint1111111111111111111111111111111", "low_raw_volume"), reasons)
         self.assertIn(("OneSidedMint11111111111111111111111111111", "buy_sell_ratio"), reasons)
         self.assertIn(("LowTraderMint1111111111111111111111111111", "low_traders"), reasons)
-        self.assertIn(("TrendingMint11111111111111111111111111111", "price_change"), reasons)
         self.assertIn(("YoungMint1111111111111111111111111111111", "too_young"), {(row["mint"], row["reason"]) for row in intake_rejects})
+
+    def test_stage1_applies_class_raw_volume_and_mcap_bars(self):
+        narrative_pass = scan_token("NARRPASS", 72, 6000000, 6000000, 6000000)
+        narrative_low_volume = scan_token("NARRLOW", 72, 6000000, 4000000, 4000000)
+        runner_low_mcap = scan_token("RUNLOWMC", 30 * 24, 8000000, 6000000, 6000000)
+        intake, intake_rejects = ms.stage0_intake([narrative_pass, narrative_low_volume, runner_low_mcap], limits(), NOW_MS, config=config())
+        self.assertEqual(intake_rejects, [])
+        flow, rejects = ms.stage1_flow(intake, config())
+        self.assertEqual([token["symbol"] for token in flow], ["NARRPASS"])
+        self.assertEqual(flow[0]["token_class"], "narrative")
+        reasons = {(row["mint"], row["reason"]) for row in rejects}
+        self.assertIn((narrative_low_volume["id"], "low_raw_volume"), reasons)
+        self.assertIn((runner_low_mcap["id"], "mcap_below_class_minimum"), reasons)
+
+    def test_stage1_price_pump_only_rejects_positive_pumps(self):
+        dumped = scan_token("DUMPED", 30 * 24, 12000000, 2000000, 2000000, price_change=-40)
+        pumped = scan_token("PUMPED", 30 * 24, 12000000, 2000000, 2000000, price_change=60)
+        intake, _rejects = ms.stage0_intake([dumped, pumped], limits(), NOW_MS, config=config())
+        flow, rejects = ms.stage1_flow(intake, config())
+        self.assertEqual([token["symbol"] for token in flow], ["DUMPED"])
+        self.assertIn((pumped["id"], "price_pumped"), {(row["mint"], row["reason"]) for row in rejects})
+
+    def test_stage1_low_organic_score_label_is_informational(self):
+        token = scan_token("LOWLABEL", 30 * 24, 12000000, 2000000, 2000000, label="low")
+        intake, _rejects = ms.stage0_intake([token], limits(), NOW_MS, config=config())
+        flow, rejects = ms.stage1_flow(intake, config())
+        self.assertEqual([row["symbol"] for row in flow], ["LOWLABEL"])
+        self.assertEqual(flow[0]["organic_score_label"], "low")
+        self.assertNotIn("organic_score_label", {row["reason"] for row in rejects})
+
+    def test_class_boundary_exactly_seven_days_is_runner(self):
+        token = scan_token("EDGE", 7 * 24, 12000000, 4000000, 4000000)
+        intake, _ = ms.stage0_intake([token], limits(), NOW_MS, config=config())
+        self.assertEqual(intake[0]["token_class"], "runner")
+        just_under = scan_token("UNDER", 7 * 24 - 1, 12000000, 12000000, 12000000)
+        intake, _ = ms.stage0_intake([just_under], limits(), NOW_MS, config=config())
+        self.assertEqual(intake[0]["token_class"], "narrative")
+
+    def test_missing_classes_config_falls_back_to_backstops_not_zero(self):
+        # config/midcap_scan.json is reflection-editable; a mangled classes
+        # section must degrade to DEFAULT_CLASS_BARS, never to zero bars.
+        cfg = config()
+        del cfg["classes"]
+        token = scan_token("TINY", 30, 6000000, 30000, 20000)  # $50k raw volume
+        intake, _ = ms.stage0_intake([token], limits(), NOW_MS, config=cfg)
+        self.assertEqual(intake[0]["token_class"], "narrative")
+        flow, rejects = ms.stage1_flow(intake, cfg)
+        self.assertEqual(flow, [])
+        reasons = {row["reason"] for row in rejects}
+        self.assertIn("low_raw_volume", reasons)
 
     def test_stage1_missing_price_change_rejects(self):
         token = {
@@ -111,20 +196,68 @@ class MidcapStageTests(unittest.TestCase):
         candidates, rejects, stats = ms.stage3_pools(passed_tokens(), config(), limits(), token_pools_fetcher=token_pools_fetcher, pool_fetcher=pool_fetcher, stats=stats)
         self.assertLessEqual(stats.max_intermediate_len, ms.DEXSCREENER_MAX_POOLS_PER_TOKEN)
         self.assertEqual(stats.pages, 2)
-        self.assertEqual(candidates[0]["pool"], "pool_pass_high")
-        self.assertEqual(candidates[0]["quote_mint"], SOL)
-        self.assertIn("pool_pass_low", [row["pool"] for row in candidates])
-        self.assertAlmostEqual(candidates[0]["projected_fee_tvl_pct_day"], 3.0)
+        self.assertEqual(candidates[0]["pool"], "pool_tvl_low")
+        self.assertEqual(candidates[0]["quote_mint"], USDC)
+        self.assertIn("pool_pass_high", [row["pool"] for row in candidates])
+        self.assertAlmostEqual(candidates[0]["projected_fee_tvl_pct_day"], 4.000008000016)
         self.assertIn("pool_second_pass", [row["pool"] for row in candidates])
         self.assertTrue(all("quote_mint" in row for row in candidates))
         reasons = {row["reason"] for row in rejects}
         self.assertIn("pool_tvl", reasons)
         self.assertIn("bin_step", reasons)
-        self.assertIn("low_pool_fees", reasons)
         self.assertIn("low_projected_fee_tvl", reasons)
         self.assertIn("candidate_not_token_x", reasons)
         weak = fixture("pool_hot_weak_12h.json")
         self.assertAlmostEqual(ms.pool_projection(weak)[0], 0.9)
+
+    def test_stage3_projection_bar_is_class_specific(self):
+        narrative = {
+            "id": "NarrativeMint1111111111111111111111111111",
+            "symbol": "NARR",
+            "mcap": 6000000,
+            "token_class": "narrative",
+            "organic_score_label": "high",
+            "safety": {"passed": True, "reasons": [], "report_hash": "hash_NARR"},
+        }
+        runner = {
+            "id": "RunnerMint111111111111111111111111111111",
+            "symbol": "RUN",
+            "mcap": 12000000,
+            "token_class": "runner",
+            "organic_score_label": "medium",
+            "safety": {"passed": True, "reasons": [], "report_hash": "hash_RUN"},
+        }
+
+        def token_fetch(mint):
+            return {"pairs": [{
+                "chainId": "solana",
+                "dexId": "meteora",
+                "labels": ["DLMM"],
+                "baseToken": {"address": mint},
+                "quoteToken": {"address": USDC},
+                "pairAddress": "pool_" + mint[:4],
+                "volume": {"h24": 4000000},
+            }]}
+
+        def pool_fetch(address):
+            mint = narrative["id"] if address == "pool_Narr" else runner["id"]
+            fees_24h = 25000 if mint == narrative["id"] else 16000
+            return {
+                "address": address,
+                "is_blacklisted": False,
+                "tvl": 1000000,
+                "token_x": {"address": mint, "decimals": 6, "price": 1},
+                "token_y": {"address": USDC, "decimals": 6, "price": 1},
+                "pool_config": {"bin_step": 80, "base_fee_pct": 0.5},
+                "fees": {"24h": fees_24h},
+                "volume": {"24h": 4000000},
+            }
+
+        candidates, rejects, _stats = ms.stage3_pools([narrative, runner], config(), limits(), token_pools_fetcher=token_fetch, pool_fetcher=pool_fetch)
+        self.assertEqual([row["symbol"] for row in candidates], ["RUN"])
+        self.assertAlmostEqual(candidates[0]["projected_fee_tvl_pct_day"], 1.6)
+        self.assertEqual(candidates[0]["token_class"], "runner")
+        self.assertIn((narrative["id"], "low_projected_fee_tvl"), {(row["mint"], row["reason"]) for row in rejects})
 
     def test_stage3_http_failures_reject_and_continue(self):
         token = passed_tokens()[0]
@@ -262,13 +395,17 @@ class MidcapOutputTests(unittest.TestCase):
                 "fees_24h": 30000,
                 "mcap": 12000000,
                 "mint": "PassMint111111111111111111111111111111111",
+                "net_pnl_stop_pct": -10,
+                "organic_score_label": "high",
                 "pool": "pool_pass_high",
                 "price_impact_bps": None,
                 "projected_fee_tvl_pct_day": 3.0,
                 "quote_mint": SOL,
+                "recommended_max_position_usd": 200,
                 "depth_unverified": True,
                 "safety_report_hash": "hash_PASS",
                 "symbol": "PASS",
+                "token_class": "runner",
                 "trade_volume_24h": 6000000,
                 "tvl_usd": 1000000,
                 "windows_partial": False,
@@ -279,12 +416,16 @@ class MidcapOutputTests(unittest.TestCase):
                 "fees_24h": 20000,
                 "mcap": 13000000,
                 "mint": "SecondMint111111111111111111111111111111",
+                "net_pnl_stop_pct": -8,
+                "organic_score_label": "low",
                 "pool": "pool_second_pass",
                 "price_impact_bps": 12.0,
                 "projected_fee_tvl_pct_day": 2.0,
                 "quote_mint": USDC,
+                "recommended_max_position_usd": 100,
                 "safety_report_hash": "hash_SECOND",
                 "symbol": "SECOND",
+                "token_class": "narrative",
                 "trade_volume_24h": 4000000,
                 "tvl_usd": 1000000,
                 "windows_partial": False,
@@ -303,14 +444,26 @@ class MidcapOutputTests(unittest.TestCase):
             sol_rows = [row for row in doc["qualified"] if row["quote_mint"] == SOL]
             self.assertEqual(sol_rows[0]["price_impact_bps"], None)
             self.assertTrue(sol_rows[0]["depth_unverified"])
+            usdc_rows = [row for row in doc["qualified"] if row["quote_mint"] == USDC]
+            self.assertEqual(usdc_rows[0]["token_class"], "narrative")
+            self.assertEqual(usdc_rows[0]["net_pnl_stop_pct"], -8)
+            self.assertEqual(usdc_rows[0]["recommended_max_position_usd"], 100)
+            self.assertEqual(usdc_rows[0]["organic_score_label"], "low")
             rec_rows = [json.loads(line) for line in recs.read_text().splitlines()]
             self.assertEqual(len(rec_rows), 2)
             self.assertEqual(rec_rows[1]["status"], "active")
             self.assertEqual(rec_rows[1]["recommended_action"], "consider_enter")
             self.assertEqual(rec_rows[1]["pool"], "pool_second_pass")
             self.assertEqual(rec_rows[1]["quote_mint"], USDC)
+            self.assertEqual(rec_rows[1]["token_class"], "narrative")
+            self.assertEqual(rec_rows[1]["net_pnl_stop_pct"], -8)
+            self.assertEqual(rec_rows[1]["recommended_max_position_usd"], 100)
+            self.assertEqual(rec_rows[1]["organic_score_label"], "low")
             self.assertIsInstance(rec_rows[1]["expires_at_ms"], int)
-            self.assertEqual(len(archive.read_text().splitlines()), 2)
+            archive_rows = [json.loads(line) for line in archive.read_text().splitlines()]
+            self.assertEqual(len(archive_rows), 2)
+            self.assertEqual(archive_rows[0]["qualified"][1]["token_class"], "narrative")
+            self.assertEqual(archive_rows[0]["qualified"][1]["net_pnl_stop_pct"], -8)
 
             old = json.dumps({"old": True}) + "\n"
             watch.write_text(old)
@@ -410,9 +563,9 @@ class MidcapOutputTests(unittest.TestCase):
         self.assertEqual({row["pool"] for row in candidates}, {"pool_usdc_high", "pool_sol_high"})
         self.assertEqual({row["quote_mint"] for row in candidates}, {USDC, SOL})
 
-    def test_defaults_match_token_safety_bars(self):
-        self.assertEqual(ms.DEFAULT_MIN_AGE_HOURS, 48)
-        self.assertEqual(ms.DEFAULT_MIN_MCAP_USD, 10_000_000)
+    def test_defaults_match_scanner_intake_floor(self):
+        self.assertEqual(ms.DEFAULT_MIN_AGE_HOURS, 24)
+        self.assertEqual(ms.DEFAULT_MIN_MCAP_USD, 5_000_000)
 
 
 if __name__ == "__main__":

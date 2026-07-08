@@ -17,10 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 JUPITER_SEARCH = "https://lite-api.jup.ag/tokens/v2/search?query="
 RUGCHECK_SUMMARY = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
-# Token-2022 extension scams (confiscatory transfer fee, permanent delegate) are
-# rejected wholesale via the token program id (verified live: rugcheck summary
-# tokenProgram field). Legit Token-2022 mid-caps are rare enough to exclude.
 TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+DEFAULT_RPC_URL = "https://api.mainnet-beta.solana.com"
+DEFAULT_TOKEN_2022_EXTENSION_ALLOWLIST = ["metadataPointer", "tokenMetadata"]
 FAIL_CACHE_MS = 3_600_000
 
 DECISIVE_RISK_NAMES = [
@@ -29,21 +28,34 @@ DECISIVE_RISK_NAMES = [
 ]
 
 DEFAULT_CONFIG = {
-    "min_mcap_usd": 10_000_000,
+    "min_mcap_usd": 5_000_000,
     "min_holder_count": 500,
     # Jupiter's audit.topHoldersPercentage INCLUDES AMM pools and CEX wallets, so
     # established tokens routinely show 40-85% (live: ANSEM 63%, CARDS 82%). This bar is
     # a single-entity-control sanity ceiling, not the LP-Army "10-35%" doctrine number
     # (which refers to pool-excluded holder metrics). User-owned override in trading_limits.
     "max_top_holders_pct": 90,
-    "min_age_hours": 48,
+    "min_age_hours": 24,
     "cache_hours": 6,
     "decisive_risk_names": DECISIVE_RISK_NAMES,
+    "rpc_url": DEFAULT_RPC_URL,
+    "token_2022_extension_allowlist": DEFAULT_TOKEN_2022_EXTENSION_ALLOWLIST,
 }
 
 
 def http_json(url, timeout=12, headers=None):
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "meteora-agent/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read().decode())
+
+
+def rpc_post_json(url, payload, timeout=12, headers=None):
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        headers=headers or {"User-Agent": "meteora-agent/1.0", "Content-Type": "application/json"},
+        method="POST",
+    )
     with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.loads(response.read().decode())
 
@@ -176,10 +188,95 @@ def _fetch_rugcheck(mint, http):
         raise RuntimeError("rugcheck_unreachable") from exc
 
 
-def _compact_report(jupiter, rugcheck):
+def _fetch_mint_account(mint, rpc_post):
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getAccountInfo",
+        "params": [mint, {"encoding": "jsonParsed"}],
+    }
+    try:
+        response = rpc_post(payload)
+    except Exception:
+        return None
+    if not isinstance(response, dict):
+        return None
+    result = response.get("result")
+    if not isinstance(result, dict):
+        return None
+    value = result.get("value")
+    return value if isinstance(value, dict) else None
+
+
+def _mint_owner(mint_account):
+    if not isinstance(mint_account, dict):
+        return None
+    owner = mint_account.get("owner")
+    return owner if isinstance(owner, str) else None
+
+
+def _mint_info(mint_account):
+    if not isinstance(mint_account, dict):
+        return None
+    data = mint_account.get("data")
+    if not isinstance(data, dict):
+        return None
+    parsed = data.get("parsed")
+    if not isinstance(parsed, dict):
+        return None
+    info = parsed.get("info")
+    return info if isinstance(info, dict) else None
+
+
+def _mint_extensions(mint_account):
+    info = _mint_info(mint_account)
+    extensions = info.get("extensions") if isinstance(info, dict) else None
+    if not isinstance(extensions, list):
+        return []
+    names = []
+    for extension in extensions:
+        name = extension.get("extension") if isinstance(extension, dict) else None
+        if isinstance(name, str):
+            names.append(name)
+    return names
+
+
+def _token_2022_allowlist(cfg):
+    allowlist = cfg.get("token_2022_extension_allowlist")
+    if not isinstance(allowlist, list):
+        return frozenset(DEFAULT_TOKEN_2022_EXTENSION_ALLOWLIST)
+    return frozenset(name for name in allowlist if isinstance(name, str))
+
+
+def _onchain_authority_disabled(mint_account, field):
+    info = _mint_info(mint_account)
+    if not isinstance(info, dict) or field not in info:
+        return None
+    return info.get(field) is None
+
+
+def _authority_source(jupiter, mint_account):
+    audit = jupiter.get("audit") if isinstance(jupiter.get("audit"), dict) else None
+    jupiter_has_both = (
+        isinstance(audit, dict)
+        and isinstance(audit.get("mintAuthorityDisabled"), bool)
+        and isinstance(audit.get("freezeAuthorityDisabled"), bool)
+    )
+    if jupiter_has_both:
+        return "jupiter"
+    if (
+        _onchain_authority_disabled(mint_account, "mintAuthority") is not None
+        or _onchain_authority_disabled(mint_account, "freezeAuthority") is not None
+    ):
+        return "onchain"
+    return None
+
+
+def _compact_report(jupiter, rugcheck, mint_account=None):
     audit = jupiter.get("audit") if isinstance(jupiter.get("audit"), dict) else {}
     first_pool = jupiter.get("firstPool") if isinstance(jupiter.get("firstPool"), dict) else {}
     risks = rugcheck.get("risks") if isinstance(rugcheck.get("risks"), list) else []
+    token_program = _mint_owner(mint_account) or rugcheck.get("tokenProgram")
     return {
         "firstPool": {"createdAt": first_pool.get("createdAt")},
         "mcap": jupiter.get("mcap"),
@@ -187,6 +284,9 @@ def _compact_report(jupiter, rugcheck):
         "isVerified": jupiter.get("isVerified"),
         "organicScore": jupiter.get("organicScore"),
         "organicScoreLabel": jupiter.get("organicScoreLabel"),
+        "token_program": token_program,
+        "extensions": _mint_extensions(mint_account),
+        "authority_source": _authority_source(jupiter, mint_account),
         "audit": {
             "mintAuthorityDisabled": audit.get("mintAuthorityDisabled"),
             "freezeAuthorityDisabled": audit.get("freezeAuthorityDisabled"),
@@ -200,29 +300,39 @@ def _compact_report(jupiter, rugcheck):
     }
 
 
-def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
+def _evaluate_checks(jupiter, rugcheck, cfg, now_ms, mint_account=None):
     reasons = []
     audit = jupiter.get("audit") if isinstance(jupiter.get("audit"), dict) else None
     if not isinstance(audit, dict):
-        reasons.append("mint_authority_unknown")
-        reasons.append("freeze_authority_unknown")
         reasons.append("top_holders_pct_unknown")
     else:
-        mint_disabled = audit.get("mintAuthorityDisabled")
-        if not isinstance(mint_disabled, bool):
-            reasons.append("mint_authority_unknown")
-        elif not mint_disabled:
-            reasons.append("mint_authority_enabled")
-        freeze_disabled = audit.get("freezeAuthorityDisabled")
-        if not isinstance(freeze_disabled, bool):
-            reasons.append("freeze_authority_unknown")
-        elif not freeze_disabled:
-            reasons.append("freeze_authority_enabled")
         top_holders = audit.get("topHoldersPercentage")
         if not _finite_number(top_holders):
             reasons.append("top_holders_pct_unknown")
         elif float(top_holders) > float(cfg["max_top_holders_pct"]):
             reasons.append("top_holders_pct_exceeded")
+
+    mint_disabled = audit.get("mintAuthorityDisabled") if isinstance(audit, dict) else None
+    if isinstance(mint_disabled, bool):
+        if not mint_disabled:
+            reasons.append("mint_authority_enabled")
+    else:
+        onchain_mint_disabled = _onchain_authority_disabled(mint_account, "mintAuthority")
+        if onchain_mint_disabled is None:
+            reasons.append("mint_authority_unknown")
+        elif not onchain_mint_disabled:
+            reasons.append("mint_authority_enabled")
+
+    freeze_disabled = audit.get("freezeAuthorityDisabled") if isinstance(audit, dict) else None
+    if isinstance(freeze_disabled, bool):
+        if not freeze_disabled:
+            reasons.append("freeze_authority_enabled")
+    else:
+        onchain_freeze_disabled = _onchain_authority_disabled(mint_account, "freezeAuthority")
+        if onchain_freeze_disabled is None:
+            reasons.append("freeze_authority_unknown")
+        elif not onchain_freeze_disabled:
+            reasons.append("freeze_authority_enabled")
 
     first_pool = jupiter.get("firstPool") if isinstance(jupiter.get("firstPool"), dict) else {}
     created_ms = parse_iso_ms(first_pool.get("createdAt"))
@@ -244,15 +354,19 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
     elif int(holder_count) < int(cfg["min_holder_count"]):
         reasons.append("holder_count_below_minimum")
 
-    organic_label = jupiter.get("organicScoreLabel")
-    if organic_label not in ("medium", "high"):
-        reasons.append("organic_score_label_invalid")
-
     score_normalised = rugcheck.get("score_normalised")
     if score_normalised is None:
         reasons.append("rugcheck_score_missing")
-    if rugcheck.get("tokenProgram") == TOKEN_2022_PROGRAM:
-        reasons.append("token_2022_program")
+    owner = _mint_owner(mint_account)
+    if not (owner and _mint_info(mint_account) is not None):
+        # Mint account unreadable: the program/extension question cannot be
+        # answered, so fail closed (matches the gate's unreachable-API rule).
+        reasons.append("mint_state_unverifiable")
+    elif owner == TOKEN_2022_PROGRAM:
+        allowlist = _token_2022_allowlist(cfg)
+        for extension in _mint_extensions(mint_account):
+            if extension not in allowlist:
+                reasons.append(f"token_2022_extension_{extension}")
     decisive = _decisive_risk_names(cfg)
     for risk in rugcheck.get("risks") or []:
         if not isinstance(risk, dict):
@@ -265,7 +379,7 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
     return reasons
 
 
-def _evaluate_token_impl(mint, *, http=None, now_ms=None, config=None):
+def _evaluate_token_impl(mint, *, http=None, rpc_post=None, now_ms=None, config=None):
     cfg = load_config(config)
     force = bool(isinstance(config, dict) and config.get("force"))
     now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
@@ -276,16 +390,26 @@ def _evaluate_token_impl(mint, *, http=None, now_ms=None, config=None):
     fetch = http or http_json
     jupiter = _fetch_jupiter(mint, fetch)
     rugcheck = _fetch_rugcheck(mint, fetch)
-    report = _compact_report(jupiter, rugcheck)
-    reasons = _evaluate_checks(jupiter, rugcheck, cfg, now_ms)
+    # Always read the mint account on a cache miss: the Token-2022 check keys
+    # off the actual on-chain owner, never off rugcheck/Jupiter self-reporting
+    # (both have omitted tokenProgram in the wild).
+    post = rpc_post or rpc_post_json
+    rpc_url = str(cfg.get("rpc_url") or DEFAULT_RPC_URL)
+
+    def post_payload(payload):
+        return post(rpc_url, payload)
+
+    mint_account = _fetch_mint_account(mint, post_payload)
+    report = _compact_report(jupiter, rugcheck, mint_account)
+    reasons = _evaluate_checks(jupiter, rugcheck, cfg, now_ms, mint_account)
     verdict = _verdict(mint, not reasons, reasons, now_ms, report)
     _cache_put(verdict, cfg)
     return verdict
 
 
-def evaluate_token(mint, *, http=None, now_ms=None, config=None):
+def evaluate_token(mint, *, http=None, rpc_post=None, now_ms=None, config=None):
     try:
-        return _evaluate_token_impl(mint, http=http, now_ms=now_ms, config=config)
+        return _evaluate_token_impl(mint, http=http, rpc_post=rpc_post, now_ms=now_ms, config=config)
     except Exception as exc:
         checked_at_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
         reason = str(exc) if str(exc) in {

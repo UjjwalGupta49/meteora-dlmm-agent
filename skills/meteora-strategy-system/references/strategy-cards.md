@@ -167,11 +167,16 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 
 **Thesis:** A single-sided USDC ladder below price in an oscillating, organically-traded mid-cap pool collects fees on every dip-and-bounce without holding the token up front. The bet is churn-without-collapse, not direction. The pool is rented, not married: when fee/TVL decays to the exit bar (crowding or volume death), the position closes and capital rotates.
 
+**Token classes (research-backed, 2026-07-08).** Every watchlist row carries `token_class`. The class changes sizing and stops, never the shape:
+- `runner` (age ≥7d: aged mid-caps, including orderly bleeders): the standard play. Wide USDC bid-ask below price profits from oscillation and even from a slow grind down. Size up to the row's `recommended_max_position_usd`; stop from the row's `net_pnl_stop_pct` (default −10%).
+- `narrative` (age 24h–7d: hot narrative tokens): the highest-fee, fattest-tail class — the modal narrative token is down 80–95% within 1–3 months, and fee decay LEADS price decay. Farm the flow, never the token: smaller size, tighter stop (row default −8%), range wide enough to survive a −40% leg, and treat a fresh >+50%/24h pump or collapsing short-window fees as reasons to pass even when the row qualifies. At most one narrative position open at a time.
+
 **Entry**
-- Only pools present in `research/midcap_watchlist.json` `qualified` (scanner funnel: organic-flow screen, token-safety gate, multi-window-minimum fee/TVL projection at or above the entry bar, wash/routability checks). The executor re-runs the token-safety gate at execution time — scanner approval alone is not authority.
-- Side: one-sided USDC (Y) strictly below the active bin, StrategyType `BidAskBalanced`. Width wide enough that ordinary drift never forces a touch; the sim ranks candidate widths/shapes with `--shapes`.
-- Size: exploration budget (reduced size, ~25% cap across all sub-3-trial strategies); total non-core exposure respects `max_noncore_allocation_pct`.
-- Register deterministic legs at entry: `--net-pnl-stop-pct` (default from config/midcap_scan.json `default_net_pnl_stop_pct`) and `--close-on-full-fill-below`; prediction from the sim row as usual.
+- Only pools present in `research/midcap_watchlist.json` `qualified` (scanner funnel: class-aware flow screen, token-safety gate, multi-window-minimum fee/TVL projection at or above the class entry bar, wash/routability checks). The executor re-runs the token-safety gate at execution time — scanner approval alone is not authority.
+- Side: one-sided USDC (Y) strictly below the active bin, StrategyType `BidAskBalanced`. Width wide enough that ordinary drift never forces a touch (narrative class: plan for −40% legs); the sim ranks candidate widths/shapes with `--shapes`.
+- Size: exploration budget (reduced size, ~25% cap across all sub-3-trial strategies); per-position cap from the row's `recommended_max_position_usd`; total non-core exposure respects `max_noncore_allocation_pct`.
+- Register deterministic legs at entry: `--net-pnl-stop-pct` (from the row's `net_pnl_stop_pct`, falling back to config/midcap_scan.json `default_net_pnl_stop_pct`) and `--close-on-full-fill-below`; prediction from the sim row as usual.
+- Insider/holder concentration (`topHoldersPercentage` in the gate report) is a sizing input, not a veto: high concentration ⇒ smaller size and tighter stop, per LP Army practice.
 
 **Exit / management**
 - Fee decay: held pool `below_exit_bar` true on two consecutive scans mandates a close/rotate decision citing the scan.

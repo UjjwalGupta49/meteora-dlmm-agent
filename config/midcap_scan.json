@@ -1,16 +1,34 @@
 {
   "owner": "meteoratrader",
   "editable_by_reflection": true,
-  "note": "Scanner bars. token_safety thresholds live in trading_limits.json (user-owned). min_organic_volume_24h_usd measures Jupiter ORGANIC (de-washed) volume \u2014 calibrated 2026-07-08 against live toptraded distribution (organic $1M ~ total $5M doctrine bar). pool_tvl floor + min_pool_fees recalibrated 2026-07-08: the $500k floor rejected the exact high-turnover profile the strategy targets (live case: CARDS 2N1KNu\u2026 $273k TVL / $1.37M vol/day died on pool_tvl before fee bars ran); floor 150k keeps $150 probe at 0.1% of pool, depth/proportionality/safety/mcap carry the risk gating, and min_projected_fee_tvl_pct_day 1.5 remains the economic entry bar.",
-  "min_organic_volume_24h_usd": 1000000,
+  "note": "LP Army doctrine alignment 2026-07-08; class bars from DLMM-and-Chill / Tokleo / GeekLad research.",
+  "min_age_hours": 24,
+  "min_mcap_usd": 5000000,
+  "classes": {
+    "narrative": {
+      "max_age_days": 7,
+      "min_mcap_usd": 5000000,
+      "min_raw_volume_24h_usd": 10000000,
+      "min_projected_fee_tvl_pct_day": 3.0,
+      "net_pnl_stop_pct": -8,
+      "recommended_max_position_usd": 100
+    },
+    "runner": {
+      "min_mcap_usd": 10000000,
+      "min_raw_volume_24h_usd": 3000000,
+      "min_projected_fee_tvl_pct_day": 1.5,
+      "net_pnl_stop_pct": -10,
+      "recommended_max_position_usd": 200
+    }
+  },
   "buy_sell_ratio_band": [
     0.33,
     3.0
   ],
   "min_traders_24h": 500,
-  "max_abs_price_change_24h_pct": 30,
+  "max_price_pump_24h_pct": 50,
   "pool_tvl_band_usd": [
-    150000,
+    100000,
     5000000
   ],
   "bin_step_band": [
@@ -19,10 +37,9 @@
   ],
   "base_fee_band_pct": [
     0.2,
-    1.0
+    2.0
   ],
   "min_pool_fees_24h_usd": 2000,
-  "min_projected_fee_tvl_pct_day": 1.5,
   "exit_fee_tvl_pct_day": 1.0,
   "fee_proportionality_tolerance": 0.5,
   "fee_proportionality_upper_multiple": 3.0,
