@@ -1,7 +1,7 @@
 
 #!/usr/bin/env python3
 from __future__ import annotations
-import argparse, json, sys, time
+import argparse, json, os, sys, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 DECISION_ACTIONS=('enter','hold','close','rebalance','claim_fees','swap','no_action')
@@ -17,7 +17,18 @@ def _nonempty_str(record, key):
     if not isinstance(record.get(key), str) or not record.get(key): raise ValueError(f'missing_{key}')
 def _number(value):
     return not isinstance(value, bool) and isinstance(value, (int, float))
+def _coerce_execution_status(record):
+    if 'execution_status' not in record or record.get('execution_status') is None:
+        return
+    status=record.get('execution_status')
+    if isinstance(status, dict):
+        return
+    if isinstance(status, str):
+        record['execution_status']={'note':status}
+        return
+    record['execution_status']={'note':repr(status)[:200]}
 def validate_decision(record):
+    _coerce_execution_status(record)
     if not isinstance(record.get('schema_version'), int) or record.get('schema_version') != 2: raise ValueError('schema_version_must_be_2')
     if record.get('action') not in DECISION_ACTIONS: raise ValueError('invalid_action')
     if not isinstance(record.get('wake_reasons'), list) or not all(isinstance(x, str) for x in record.get('wake_reasons')): raise ValueError('invalid_wake_reasons')
@@ -49,6 +60,14 @@ def validate_inventory_posture(record, now_ms_=None):
 def _write_json(path, record):
     p=ROOT/path; p.parent.mkdir(parents=True, exist_ok=True)
     tmp=p.with_suffix(p.suffix+'.tmp'); tmp.write_text(json.dumps(record,indent=2,sort_keys=True)+'\n'); tmp.replace(p)
+def _append_jsonl(path, record):
+    path.parent.mkdir(exist_ok=True)
+    line=(json.dumps(record,sort_keys=True,separators=(',',':'))+'\n').encode()
+    fd=os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644)
+    try:
+        os.write(fd, line)
+    finally:
+        os.close(fd)
 def _invalidation_registry():
     try:
         data=json.loads((ROOT/'state'/'invalidation_registry.json').read_text())
@@ -70,8 +89,8 @@ def append(kind, record):
         record=dict(record); record['written_at_ms']=int(time.time()*1000); record['author']='meteoratrader'
         _write_json(Path('state/inventory_posture.json'), record)
         return
-    p=ROOT/'logs'/(kind+'.jsonl'); p.parent.mkdir(exist_ok=True); record.setdefault('ts_ms', int(time.time()*1000))
-    with p.open('a') as f: f.write(json.dumps(record,sort_keys=True,separators=(',',':'))+'\n')
+    p=ROOT/'logs'/(kind+'.jsonl'); record.setdefault('ts_ms', int(time.time()*1000))
+    _append_jsonl(p, record)
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('kind', choices=['decisions','executions','policy_changes','reflections','inventory_posture']); ap.add_argument('--json', required=True); a=ap.parse_args()
     try: record=json.loads(a.json)
