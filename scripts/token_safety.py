@@ -27,7 +27,11 @@ DECISIVE_RISK_NAMES = [
 DEFAULT_CONFIG = {
     "min_mcap_usd": 10_000_000,
     "min_holder_count": 500,
-    "max_top_holders_pct": 30,
+    # Jupiter's audit.topHoldersPercentage INCLUDES AMM pools and CEX wallets, so
+    # established tokens routinely show 40-85% (live: ANSEM 63%, CARDS 82%). This bar is
+    # a single-entity-control sanity ceiling, not the LP-Army "10-35%" doctrine number
+    # (which refers to pool-excluded holder metrics). User-owned override in trading_limits.
+    "max_top_holders_pct": 90,
     "min_age_hours": 48,
     "cache_hours": 6,
     "decisive_risk_names": DECISIVE_RISK_NAMES,

@@ -86,13 +86,13 @@ class TokenSafetyGateTests(unittest.TestCase):
 
     def test_top_holders_threshold(self):
         rows = load_fixture("jupiter_pass.json")
-        rows[0]["audit"]["topHoldersPercentage"] = 31
+        rows[0]["audit"]["topHoldersPercentage"] = 91
         http = patch_jupiter(rows, "rugcheck_pass.json")
         verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
         self.assertFalse(verdict["passed"])
         self.assertIn("top_holders_pct_exceeded", verdict["reasons"])
 
-        rows[0]["audit"]["topHoldersPercentage"] = 30
+        rows[0]["audit"]["topHoldersPercentage"] = 90
         http = patch_jupiter(rows, "rugcheck_pass.json")
         verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
