@@ -38,9 +38,12 @@ POSTURE_FALLBACK_AFTER_MS = 1 * 3600 * 1000
 
 
 def append_trigger_log(row: dict) -> None:
-    TRIGGER_LOG.parent.mkdir(parents=True, exist_ok=True)
-    with TRIGGER_LOG.open('a') as f:
-        f.write(json.dumps(row, sort_keys=True, separators=(',', ':')) + '\n')
+    try:
+        TRIGGER_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with TRIGGER_LOG.open('a') as f:
+            f.write(json.dumps(row, sort_keys=True, separators=(',', ':')) + '\n')
+    except Exception:
+        pass  # logging must never kill the tick (disk-full incident class)
 
 
 def notify(event: str, message: str, dedupe_key: str, min_interval_seconds: int) -> None:
@@ -128,10 +131,12 @@ def enforce_invalidations() -> None:
             timeout=360,
         )
         if proc.returncode != 0:
+            notify('invalidation_enforcer_failed', 'Deterministic invalidation enforcer failing; positions may be unprotected.', 'invalidation_enforcer_failed', 6 * 3600)
             append_trigger_log({'event': 'invalidation_enforcer_failed',
                                 'returncode': proc.returncode,
                                 'stderr_tail': (proc.stderr or '')[-300:]})
     except Exception as exc:
+        notify('invalidation_enforcer_failed', f'Deterministic invalidation enforcer failed: {type(exc).__name__}; positions may be unprotected.', 'invalidation_enforcer_failed', 6 * 3600)
         append_trigger_log({'event': 'invalidation_enforcer_failed', 'error': type(exc).__name__})
 
 
@@ -189,8 +194,8 @@ def decision_acted_on_position(position: str, since_ms: int) -> bool:
             continue
         if row.get('position') == position and row.get('action') in ('close', 'rebalance', 'claim_fees'):
             return True
-        execution = row.get('execution_status') or {}
-        if execution.get('position') == position and row.get('action') in ('close', 'rebalance'):
+        execution = row.get('execution_status')
+        if isinstance(execution, dict) and execution.get('position') == position and row.get('action') in ('close', 'rebalance'):
             return True
     return False
 
@@ -349,6 +354,21 @@ def health_alerts() -> None:
                     if i >= last_line:
                         new_lines.append(line)
                     line_count = i + 1
+        corrupt_lines = 0
+        for line in new_lines:
+            if not line.strip():
+                continue
+            try:
+                json.loads(line)
+            except Exception:
+                corrupt_lines += 1
+        if corrupt_lines:
+            notify(
+                'decisions_corrupt_lines',
+                f'{corrupt_lines} unparseable lines in logs/decisions.jsonl',
+                'decisions_corrupt',
+                6 * 3600,
+            )
         for line in new_lines:
             if not line.strip():
                 continue
@@ -433,9 +453,11 @@ def main() -> int:
         })
         return proc.returncode
 
-    refresh_learning_artifacts()
-    health_alerts()
-    refresh_market_posture_if_stale()
+    for telemetry_step in (refresh_learning_artifacts, health_alerts, refresh_market_posture_if_stale):
+        try:
+            telemetry_step()
+        except Exception as exc:
+            append_trigger_log({'event': 'telemetry_step_failed', 'step': telemetry_step.__name__, 'error': type(exc).__name__})
     enforce_invalidations()
 
     try:

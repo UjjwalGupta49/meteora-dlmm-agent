@@ -52,6 +52,32 @@ def pool_fetcher(address):
 
 
 class MidcapStageTests(unittest.TestCase):
+    def test_stage0_excludes_lst_and_stable_tags(self):
+        base = {
+            "mcap": 12000000,
+            "firstPool": {"createdAt": "2026-07-01T00:00:00Z"},
+        }
+        lst_token = {**base, "id": "LstMint111111111111111111111111111111111", "symbol": "LST", "tags": ["lst"]}
+        stable_token = {**base, "id": "StableMint111111111111111111111111111111", "symbol": "STBL", "tags": ["stablecoin"]}
+        no_tags = {**base, "id": "PlainMint11111111111111111111111111111111", "symbol": "PLAIN"}
+        intake, rejects = ms.stage0_intake([lst_token, stable_token, no_tags], limits(), NOW_MS, config=config())
+        self.assertEqual({token["symbol"] for token in intake}, {"PLAIN"})
+        reasons = {(row["mint"], row["reason"]) for row in rejects}
+        self.assertIn((lst_token["id"], "excluded_token_class"), reasons)
+        self.assertIn((stable_token["id"], "excluded_token_class"), reasons)
+
+    def test_stage0_absent_tags_not_excluded(self):
+        token = {
+            "id": "NoTagsMint1111111111111111111111111111111",
+            "symbol": "NOTAGS",
+            "mcap": 12000000,
+            "firstPool": {"createdAt": "2026-07-01T00:00:00Z"},
+        }
+        intake, rejects = ms.stage0_intake([token], limits(), NOW_MS, config=config())
+        self.assertEqual(len(intake), 1)
+        self.assertEqual(intake[0]["symbol"], "NOTAGS")
+        self.assertEqual(rejects, [])
+
     def test_stage1_rejection_reasons_are_individual(self):
         intake, intake_rejects = ms.stage0_intake(fixture("tokens_toptraded.json"), limits(), NOW_MS)
         flow, rejects = ms.stage1_flow(intake, config())
@@ -86,8 +112,11 @@ class MidcapStageTests(unittest.TestCase):
         self.assertLessEqual(stats.max_intermediate_len, ms.DEXSCREENER_MAX_POOLS_PER_TOKEN)
         self.assertEqual(stats.pages, 2)
         self.assertEqual(candidates[0]["pool"], "pool_pass_high")
+        self.assertEqual(candidates[0]["quote_mint"], SOL)
+        self.assertIn("pool_pass_low", [row["pool"] for row in candidates])
         self.assertAlmostEqual(candidates[0]["projected_fee_tvl_pct_day"], 3.0)
         self.assertIn("pool_second_pass", [row["pool"] for row in candidates])
+        self.assertTrue(all("quote_mint" in row for row in candidates))
         reasons = {row["reason"] for row in rejects}
         self.assertIn("pool_tvl", reasons)
         self.assertIn("bin_step", reasons)
@@ -128,6 +157,7 @@ class MidcapStageTests(unittest.TestCase):
             "pool": "pool_pass_high",
             "price_impact_bps": None,
             "projected_fee_tvl_pct_day": 2.0,
+            "quote_mint": USDC,
             "safety_report_hash": "hash",
             "symbol": "A",
             "trade_volume_24h": 4000000,
@@ -152,6 +182,37 @@ class MidcapStageTests(unittest.TestCase):
             [row["reason"] for row in rejects],
             ["fees_above_expected", "fees_below_expected", "not_in_unrestricted_route", "price_impact"],
         )
+
+    def test_stage4_sol_quoted_pool_skips_direct_depth_probe(self):
+        candidate = {
+            "acceleration": True,
+            "base_fee_pct": 0.5,
+            "fees_24h": 20000,
+            "mcap": 10000000,
+            "mint": "MintA",
+            "pool": "pool_pass_high",
+            "price_impact_bps": None,
+            "projected_fee_tvl_pct_day": 2.0,
+            "quote_mint": SOL,
+            "safety_report_hash": "hash",
+            "symbol": "A",
+            "trade_volume_24h": 4000000,
+            "windows_partial": False,
+        }
+        direct_flags = []
+
+        def quotes(_usdc, _mint, _amount, direct):
+            direct_flags.append(direct)
+            if direct:
+                raise AssertionError("SOL-quoted rows must not run direct depth probes")
+            return {"routePlan": [{"swapInfo": {"ammKey": "pool_pass_high"}}], "priceImpactPct": "0.99"}
+
+        out, rejects = ms.stage4_verify([candidate], config(), limits(), quote_fetcher=quotes)
+        self.assertEqual(rejects, [])
+        self.assertEqual(direct_flags, [False])
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["depth_unverified"])
+        self.assertIsNone(out[0]["price_impact_bps"])
 
     def test_safety_gate_unavailable_fails_closed_at_qualification(self):
         tokens = passed_tokens()
@@ -202,8 +263,10 @@ class MidcapOutputTests(unittest.TestCase):
                 "mcap": 12000000,
                 "mint": "PassMint111111111111111111111111111111111",
                 "pool": "pool_pass_high",
-                "price_impact_bps": 15.0,
+                "price_impact_bps": None,
                 "projected_fee_tvl_pct_day": 3.0,
+                "quote_mint": SOL,
+                "depth_unverified": True,
                 "safety_report_hash": "hash_PASS",
                 "symbol": "PASS",
                 "trade_volume_24h": 6000000,
@@ -219,6 +282,7 @@ class MidcapOutputTests(unittest.TestCase):
                 "pool": "pool_second_pass",
                 "price_impact_bps": 12.0,
                 "projected_fee_tvl_pct_day": 2.0,
+                "quote_mint": USDC,
                 "safety_report_hash": "hash_SECOND",
                 "symbol": "SECOND",
                 "trade_volume_24h": 4000000,
@@ -235,10 +299,16 @@ class MidcapOutputTests(unittest.TestCase):
             self.assertEqual(doc["funnel"], funnel)
             self.assertEqual(doc["held_pool_review"], held_review)
             self.assertTrue(all("trade_volume_24h" not in row for row in doc["qualified"]))
+            self.assertEqual({row["quote_mint"] for row in doc["qualified"]}, {USDC, SOL})
+            sol_rows = [row for row in doc["qualified"] if row["quote_mint"] == SOL]
+            self.assertEqual(sol_rows[0]["price_impact_bps"], None)
+            self.assertTrue(sol_rows[0]["depth_unverified"])
             rec_rows = [json.loads(line) for line in recs.read_text().splitlines()]
             self.assertEqual(len(rec_rows), 2)
             self.assertEqual(rec_rows[1]["status"], "active")
             self.assertEqual(rec_rows[1]["recommended_action"], "consider_enter")
+            self.assertEqual(rec_rows[1]["pool"], "pool_second_pass")
+            self.assertEqual(rec_rows[1]["quote_mint"], USDC)
             self.assertIsInstance(rec_rows[1]["expires_at_ms"], int)
             self.assertEqual(len(archive.read_text().splitlines()), 2)
 
@@ -302,6 +372,43 @@ class MidcapOutputTests(unittest.TestCase):
         self.assertEqual(stats.pages, 1)
         self.assertLessEqual(stats.max_intermediate_len, ms.DEXSCREENER_MAX_POOLS_PER_TOKEN)
         self.assertEqual(len(candidates), 1)
+
+    def test_stage3_keeps_best_pool_per_token_quote_side(self):
+        cfg = dict(config(), min_projected_fee_tvl_pct_day=0.1, max_qualified=5)
+        token = {
+            "id": "SplitMint11111111111111111111111111111111",
+            "symbol": "SPLIT",
+            "mcap": 20000000,
+            "safety": {"passed": True, "reasons": [], "report_hash": "hash"},
+        }
+
+        def split_token_pools(_mint):
+            return {
+                "pairs": [
+                    {"chainId": "solana", "dexId": "meteora", "labels": ["DLMM"], "baseToken": {"address": token["id"]}, "quoteToken": {"address": USDC}, "pairAddress": "pool_usdc_low", "volume": {"h24": 5000}},
+                    {"chainId": "solana", "dexId": "meteora", "labels": ["DLMM"], "baseToken": {"address": token["id"]}, "quoteToken": {"address": USDC}, "pairAddress": "pool_usdc_high", "volume": {"h24": 4000}},
+                    {"chainId": "solana", "dexId": "meteora", "labels": ["DLMM"], "baseToken": {"address": token["id"]}, "quoteToken": {"address": SOL}, "pairAddress": "pool_sol_low", "volume": {"h24": 3000}},
+                    {"chainId": "solana", "dexId": "meteora", "labels": ["DLMM"], "baseToken": {"address": token["id"]}, "quoteToken": {"address": SOL}, "pairAddress": "pool_sol_high", "volume": {"h24": 2000}},
+                ]
+            }
+
+        def split_pool(address):
+            quote = USDC if "usdc" in address else SOL
+            fees = 30000 if address.endswith("high") else 10000
+            return {
+                "address": address,
+                "is_blacklisted": False,
+                "tvl": 1000000,
+                "token_x": {"address": token["id"], "decimals": 6, "price": 1},
+                "token_y": {"address": quote, "decimals": 6, "price": 1},
+                "pool_config": {"bin_step": 80, "base_fee_pct": 0.5},
+                "fees": {"24h": fees},
+                "volume": {"24h": 4000000},
+            }
+
+        candidates, _rejects, _stats = ms.stage3_pools([token], cfg, limits(), token_pools_fetcher=split_token_pools, pool_fetcher=split_pool)
+        self.assertEqual({row["pool"] for row in candidates}, {"pool_usdc_high", "pool_sol_high"})
+        self.assertEqual({row["quote_mint"] for row in candidates}, {USDC, SOL})
 
     def test_defaults_match_token_safety_bars(self):
         self.assertEqual(ms.DEFAULT_MIN_AGE_HOURS, 48)

@@ -28,6 +28,19 @@
   "fee_proportionality_upper_multiple": 3.0,
   "max_price_impact_bps_at_size": 20,
   "probe_size_usd": 150,
+  "discovery_quote_mints": [
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "So11111111111111111111111111111111111111112"
+  ],
+  "executable_quote_mints": [
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+  ],
   "max_qualified": 5,
-  "default_net_pnl_stop_pct": -10
+  "default_net_pnl_stop_pct": -10,
+  "excluded_tags": [
+    "lst",
+    "original-lst",
+    "stable",
+    "stablecoin"
+  ]
 }
