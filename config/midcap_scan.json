@@ -29,5 +29,11 @@
   "max_price_impact_bps_at_size": 20,
   "probe_size_usd": 150,
   "max_qualified": 5,
-  "default_net_pnl_stop_pct": -10
+  "default_net_pnl_stop_pct": -10,
+  "excluded_tags": [
+    "lst",
+    "original-lst",
+    "stable",
+    "stablecoin"
+  ]
 }

@@ -112,7 +112,129 @@ class TokenSafetyGateTests(unittest.TestCase):
         verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
         self.assertTrue(verdict["passed"])
 
-    def test_rugcheck_high_risk_fails(self):
+    def test_ownership_risks_only_pass_rugcheck_leg(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {
+            "score_normalised": 50,
+            "risks": [
+                {"name": "Top 10 holders high ownership", "level": "danger"},
+                {"name": "Single holder ownership", "level": "high"},
+                {"name": "High ownership", "level": "danger"},
+            ],
+        }
+
+        def http(url):
+            if "jup.ag/tokens/v2/search" in url:
+                return rows
+            if "rugcheck.xyz" in url:
+                return rugcheck
+            raise RuntimeError(f"unexpected_url:{url}")
+
+        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(verdict["reasons"], [])
+        rugcheck_reasons = [r for r in verdict["reasons"] if r.startswith("rugcheck_")]
+        self.assertEqual(rugcheck_reasons, [])
+
+    def test_mint_authority_still_enabled_danger_rejects(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {
+            "score_normalised": 50,
+            "risks": [
+                {
+                    "name": "Mint Authority still enabled",
+                    "level": "danger",
+                    "description": "Owner can mint unlimited tokens",
+                }
+            ],
+        }
+
+        def http(url):
+            if "jup.ag/tokens/v2/search" in url:
+                return rows
+            if "rugcheck.xyz" in url:
+                return rugcheck
+            raise RuntimeError(f"unexpected_url:{url}")
+
+        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        self.assertFalse(verdict["passed"])
+        self.assertIn("rugcheck_mint_authority_still_enabled", verdict["reasons"])
+
+    def test_decisive_risk_names_config_override(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {
+            "score_normalised": 50,
+            "risks": [{"name": "Custom decisive risk", "level": "high"}],
+        }
+
+        def http(url):
+            if "jup.ag/tokens/v2/search" in url:
+                return rows
+            if "rugcheck.xyz" in url:
+                return rugcheck
+            raise RuntimeError(f"unexpected_url:{url}")
+
+        verdict = ts.evaluate_token(
+            MINT,
+            http=http,
+            now_ms=NOW_MS,
+            config={"force": True, "decisive_risk_names": ["Custom decisive risk"]},
+        )
+        self.assertFalse(verdict["passed"])
+        self.assertIn("rugcheck_custom_decisive_risk", verdict["reasons"])
+
+    def test_decisive_risk_at_warn_not_rejected(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = {
+            "score_normalised": 50,
+            "risks": [{"name": "Mint Authority still enabled", "level": "warn"}],
+        }
+
+        def http(url):
+            if "jup.ag/tokens/v2/search" in url:
+                return rows
+            if "rugcheck.xyz" in url:
+                return rugcheck
+            raise RuntimeError(f"unexpected_url:{url}")
+
+        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(verdict["reasons"], [])
+
+    def test_rugcheck_decisive_name_in_fixture_still_rejects(self):
+        rows = load_fixture("jupiter_pass.json")
+        rugcheck = load_fixture("rugcheck_danger.json")
+        rugcheck["risks"] = [
+            {
+                "name": "Mint Authority still enabled",
+                "value": "",
+                "description": "Owner can mint unlimited tokens",
+                "score": 5000,
+                "level": "danger",
+            },
+            {
+                "name": "High holder concentration",
+                "value": "45.00%",
+                "description": "Top holders own a large share of supply",
+                "score": 1200,
+                "level": "high",
+            },
+        ]
+
+        def http(url):
+            if "jup.ag/tokens/v2/search" in url:
+                return rows
+            if "rugcheck.xyz" in url:
+                return rugcheck
+            raise RuntimeError(f"unexpected_url:{url}")
+
+        verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
+        self.assertFalse(verdict["passed"])
+        self.assertIn("rugcheck_mint_authority_still_enabled", verdict["reasons"])
+        self.assertNotIn("rugcheck_risk_high", verdict["reasons"])
+        self.assertNotIn("rugcheck_risk_danger", verdict["reasons"])
+
+    def test_non_decisive_high_risk_does_not_fail(self):
         rows = load_fixture("jupiter_pass.json")
         rugcheck = load_fixture("rugcheck_danger.json")
         rugcheck["risks"] = [
@@ -133,8 +255,8 @@ class TokenSafetyGateTests(unittest.TestCase):
             raise RuntimeError(f"unexpected_url:{url}")
 
         verdict = ts.evaluate_token(MINT, http=http, now_ms=NOW_MS, config={"force": True})
-        self.assertFalse(verdict["passed"])
-        self.assertIn("rugcheck_risk_high", verdict["reasons"])
+        self.assertTrue(verdict["passed"])
+        self.assertEqual(verdict["reasons"], [])
 
     def test_rugcheck_unreachable_fails_closed(self):
         rows = load_fixture("jupiter_pass.json")

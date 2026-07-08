@@ -6,6 +6,7 @@ import hashlib
 import math
 import json
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -18,12 +19,18 @@ JUPITER_SEARCH = "https://lite-api.jup.ag/tokens/v2/search?query="
 RUGCHECK_SUMMARY = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
 FAIL_CACHE_MS = 3_600_000
 
+DECISIVE_RISK_NAMES = [
+    "Mint Authority still enabled",
+    "Freeze Authority still enabled",
+]
+
 DEFAULT_CONFIG = {
     "min_mcap_usd": 10_000_000,
     "min_holder_count": 500,
     "max_top_holders_pct": 30,
     "min_age_hours": 48,
     "cache_hours": 6,
+    "decisive_risk_names": DECISIVE_RISK_NAMES,
 }
 
 
@@ -78,6 +85,18 @@ def report_hash(report):
     return digest[:16]
 
 
+def _decisive_risk_names(cfg):
+    names = cfg.get("decisive_risk_names")
+    if isinstance(names, list) and names:
+        return frozenset(names)
+    return frozenset(DECISIVE_RISK_NAMES)
+
+
+def _rugcheck_reason_slug(name):
+    slug = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")
+    return f"rugcheck_{slug}"
+
+
 def _verdict(mint, passed, reasons, checked_at_ms, report):
     return {
         "mint": mint,
@@ -119,6 +138,8 @@ def _cache_get(mint, now_ms, force):
 
 
 def _cache_put(verdict, cfg):
+    # Verdict semantics are name-based (decisive rugcheck risks only). Old cached
+    # blanket-danger failures expire within FAIL_CACHE_MS (1h TTL); no migration.
     cache = _load_cache()
     ttl_ms = int(cfg["cache_hours"] * 3_600_000) if verdict["passed"] else FAIL_CACHE_MS
     cache[verdict["mint"]] = {**verdict, "expires_ms": verdict["checked_at_ms"] + ttl_ms}
@@ -221,14 +242,14 @@ def _evaluate_checks(jupiter, rugcheck, cfg, now_ms):
     score_normalised = rugcheck.get("score_normalised")
     if score_normalised is None:
         reasons.append("rugcheck_score_missing")
+    decisive = _decisive_risk_names(cfg)
     for risk in rugcheck.get("risks") or []:
         if not isinstance(risk, dict):
             continue
+        name = risk.get("name")
         level = risk.get("level")
-        if level == "danger":
-            reasons.append("rugcheck_risk_danger")
-        elif level == "high":
-            reasons.append("rugcheck_risk_high")
+        if name in decisive and level in ("danger", "high"):
+            reasons.append(_rugcheck_reason_slug(name))
 
     return reasons
 

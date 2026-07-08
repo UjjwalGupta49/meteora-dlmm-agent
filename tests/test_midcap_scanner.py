@@ -52,6 +52,32 @@ def pool_fetcher(address):
 
 
 class MidcapStageTests(unittest.TestCase):
+    def test_stage0_excludes_lst_and_stable_tags(self):
+        base = {
+            "mcap": 12000000,
+            "firstPool": {"createdAt": "2026-07-01T00:00:00Z"},
+        }
+        lst_token = {**base, "id": "LstMint111111111111111111111111111111111", "symbol": "LST", "tags": ["lst"]}
+        stable_token = {**base, "id": "StableMint111111111111111111111111111111", "symbol": "STBL", "tags": ["stablecoin"]}
+        no_tags = {**base, "id": "PlainMint11111111111111111111111111111111", "symbol": "PLAIN"}
+        intake, rejects = ms.stage0_intake([lst_token, stable_token, no_tags], limits(), NOW_MS, config=config())
+        self.assertEqual({token["symbol"] for token in intake}, {"PLAIN"})
+        reasons = {(row["mint"], row["reason"]) for row in rejects}
+        self.assertIn((lst_token["id"], "excluded_token_class"), reasons)
+        self.assertIn((stable_token["id"], "excluded_token_class"), reasons)
+
+    def test_stage0_absent_tags_not_excluded(self):
+        token = {
+            "id": "NoTagsMint1111111111111111111111111111111",
+            "symbol": "NOTAGS",
+            "mcap": 12000000,
+            "firstPool": {"createdAt": "2026-07-01T00:00:00Z"},
+        }
+        intake, rejects = ms.stage0_intake([token], limits(), NOW_MS, config=config())
+        self.assertEqual(len(intake), 1)
+        self.assertEqual(intake[0]["symbol"], "NOTAGS")
+        self.assertEqual(rejects, [])
+
     def test_stage1_rejection_reasons_are_individual(self):
         intake, intake_rejects = ms.stage0_intake(fixture("tokens_toptraded.json"), limits(), NOW_MS)
         flow, rejects = ms.stage1_flow(intake, config())
