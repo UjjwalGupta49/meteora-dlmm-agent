@@ -17,9 +17,17 @@ Add new questions whenever trends/scorecard/ledger surface something unexplained
 - Q2: Does Bid-Ask shape out-earn Spot per dollar on ANCx in chop? — needs ≥1 graded bid_ask_volatility_lp position — entry lens already defined in the card.
 - Q5: When pool fee velocity spikes but CEX volume_growth stays low, does the spike persist or fade within the hour? — lab must score `cand_pool_fee_hi_cex_vol_low` forward-lift and report.
 - Q7: Does `one_sided_hype_ask_lp` beat holding HYPE through an up-regime? (grade first trial positions on `pnl_vs_hold_at_entry_usd`, not fees.)
-- Q10: Does two-sided Spot underperform hold-HYPE in bull posture because it sells too much beta, and should one_sided_hype_ask_lp get the next clean up-regime trial instead of another neutral Spot add?
+- Q12: Does two-sided Spot underperformance vs hold-HYPE concentrate in low-HYPE-inventory up-move windows, or in venue/depth/width cohorts (especially F2Bst depth and width=49) independent of beta drag?
 
 ## ANSWERED
+
+### Q10 (2026-07-08, meteoraresearch)
+**Source:** `research/strategy_scorecard.json`, `history/position_ledger.jsonl`, `history/equity_curve.jsonl`, and latest packet/market trends.
+
+**Finding:** Answered enough for a proposal, not a hard gate. Closed `two_sided_spot_lp` now has n=38 with high active-at-bin time (~93.7%) and fee yield (~1.64%/day) but slightly negative avg `pnl_vs_hold_at_entry_usd` (~-$0.08); broader two-sided side cohort remains fee-productive, yet headline equity still trails hold-HYPE (latest scorecard ~-$25.4) after a rally/downturn cycle. This supports the thesis that neutral two-sided Spot can earn fees while giving up too much HYPE beta in strong up legs. Current `trend_regime_now` is down, so this is NOT an ask-ladder entry context; the unanswered part is Q7's zero-trial `one_sided_hype_ask_lp` evidence.
+
+**Action:** Appended research-only proposal/recommendation: in the next clean up-regime, prefer either explicit hold-HYPE posture or the first reduced-size `one_sided_hype_ask_lp` trial over another neutral two-sided Spot add, while preserving all executor gates and requiring a fresh thesis. No current consider_enter.
+
 
 ### Q11 (2026-07-08, meteoraresearch)
 **Source:** `history/market_snapshots.jsonl` joined to `history/position_ledger.jsonl` at each position `first_seen_ms` (nearest snapshot within 30 minutes), plus latest packet.

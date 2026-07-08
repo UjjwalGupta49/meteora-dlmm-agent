@@ -4,9 +4,9 @@
 - Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
 - Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **3 open** `two_sided_spot_lp`: **ANCx** 4oDBT88 ~$261, **F2Bst** FSeTsxP2 ~$226, **6F4r** D3d2ruhJ ~$257; all formally/economically **downside-OOR** (active below owned liquidity), HYPE-only stacks, ~$0.01/h position fee velocity each. Wallet: SOL ~0.53, USDC ~$428, HYPE share ~63.6%.
-- Pending: F2Bst rebalance remove **expired_dropped** (reconciled; sig not_found) — does not globally block; skip duplicate F2Bst remove/resume until manual clear or fresh intent.
-- **Primary grade:** pnl_vs_hold_hype ~-$26; 24h delta +$26. **entry_opportunity** DXfn woke trader but `position_sizer` **recommended_usd=0** (fixed_cost_check) — deliberate USDC posture vs thin-edge 4th pool. Multi-leg OOR management deferred to **active_portfolio_review** (cooldown-suppressed); 6F4r rebalance remove sim OK on fresh packet when portfolio review runs.
+- Portfolio: **1 open** `two_sided_spot_lp`: **ANCx** EoWX6hVh r24 two-sided ~$260 in-range active-at-bin (post-4oDBT recenter; 12h pred ≥0.079/h). **6F4r** D3d2ruhJ **closed** on invalidation_breach (4.08h econ-OOR); post_close_review journaled. F2Bst rebalance pending **expired_dropped** archival only.
+- Pending: none blocking live ops.
+- **Primary grade:** pnl_vs_hold_hype ~-$26.3; 24h delta +$25.9. Next: EoWX6h low_velocity **6h grace** vs 0.002/h floor; **active_portfolio_review** for redeploy freed ~$257; claims when book >$3.
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18
