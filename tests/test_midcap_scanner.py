@@ -299,21 +299,26 @@ class MidcapStageTests(unittest.TestCase):
         high = dict(base, fees_24h=100000)
         low = dict(base, fees_24h=9000)
         miss = dict(base, mint="MintMiss")
+        no_route = dict(base, mint="MintNoRoute")
         bad_impact = dict(base, mint="MintImpact")
 
         def quotes(_usdc, mint, _amount, direct):
             if mint == "MintMiss":
                 return {"routePlan": [{"swapInfo": {"ammKey": "other"}}], "priceImpactPct": "0.001"}
+            if mint == "MintNoRoute":
+                return {"routePlan": [], "priceImpactPct": None}
             if mint == "MintImpact" and direct:
                 return {"routePlan": [{"swapInfo": {"ammKey": "pool_pass_high"}}], "priceImpactPct": "0.003"}
             return fixture("quote_direct.json") if direct else fixture("quote_unrestricted.json")
 
-        out, rejects = ms.stage4_verify([base, high, low, miss, bad_impact], config(), limits(), quote_fetcher=quotes)
-        self.assertEqual([row["mint"] for row in out], ["MintA"])
+        out, rejects = ms.stage4_verify([base, high, low, miss, no_route, bad_impact], config(), limits(), quote_fetcher=quotes)
+        self.assertEqual([row["mint"] for row in out], ["MintA", "MintMiss"])
         self.assertAlmostEqual(out[0]["price_impact_bps"], 15.0)
+        self.assertTrue(out[0]["pool_in_route"])
+        self.assertFalse(out[1]["pool_in_route"])  # informational: router prefers another pool
         self.assertEqual(
             [row["reason"] for row in rejects],
-            ["fees_above_expected", "fees_below_expected", "not_in_unrestricted_route", "price_impact"],
+            ["fees_above_expected", "fees_below_expected", "token_not_routable", "price_impact"],
         )
 
     def test_stage4_sol_quoted_pool_skips_direct_depth_probe(self):

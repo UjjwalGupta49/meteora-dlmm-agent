@@ -652,9 +652,16 @@ def stage4_verify(candidates, config, limits, quote_fetcher=None):
         except Exception:
             reject(rejects, mint, "verify", "unrestricted_quote_http")
             continue
-        if not route_has_pool(unrestricted or {}, candidate["pool"]):
-            reject(rejects, mint, "verify", "not_in_unrestricted_route")
+        # Routability is a TOKEN property (honeypot/blacklist protection): the
+        # unrestricted quote must produce a route at all. Whether OUR candidate
+        # pool is in Jupiter's route plan is informational — the router prefers
+        # the deepest pool while we deliberately pick the highest-fee/TVL one,
+        # so multi-pool tokens (the biggest earners) routinely route elsewhere.
+        # Wash pools are caught by the fee-proportionality bounds above.
+        if not (unrestricted or {}).get("routePlan"):
+            reject(rejects, mint, "verify", "token_not_routable")
             continue
+        candidate["pool_in_route"] = route_has_pool(unrestricted or {}, candidate["pool"])
         quote_mint = candidate.get("quote_mint")
         if quote_mint is not None and quote_mint not in executable_mints:
             row = dict(candidate)
