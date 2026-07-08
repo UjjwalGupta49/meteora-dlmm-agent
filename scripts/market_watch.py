@@ -348,6 +348,8 @@ def _noncore_position_pools(authoritative_positions, allowed_mints):
 
 def _watchlist_pool_address(row):
     if not isinstance(row, dict): return None
+    if 'quote_mint' in row and row.get('quote_mint') != QUOTE:
+        return None
     pool=row.get('pool')
     if isinstance(pool, str) and POOL_ADDRESS_RE.fullmatch(pool):
         return pool

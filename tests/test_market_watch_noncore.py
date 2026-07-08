@@ -166,6 +166,24 @@ class MarketWatchNonCoreTests(unittest.TestCase):
         self.assertEqual(note["status"], "fresh")
         self.assertEqual(note["qualified_pools_used"], 0)
 
+    def test_watchlist_skips_sol_quoted_rows_but_keeps_usdc_and_legacy_rows(self):
+        (mw.ROOT / "research/midcap_watchlist.json").write_text(
+            json.dumps(
+                {
+                    "generated_at_ms": NOW,
+                    "qualified": [
+                        {"pool": BAD_POOL, "quote_mint": "So11111111111111111111111111111111111111112"},
+                        {"pool": NONCORE_A, "quote_mint": mw.QUOTE},
+                        {"pool": NONCORE_B},
+                    ],
+                }
+            )
+        )
+        pools, note = mw._midcap_watchlist_pools(NOW)
+        self.assertEqual(pools, [NONCORE_A, NONCORE_B])
+        self.assertEqual(note["status"], "fresh")
+        self.assertEqual(note["qualified_pools_used"], 2)
+
     def test_stale_watchlist_is_ignored_and_noted(self):
         (mw.ROOT / "research/midcap_watchlist.json").write_text(
             json.dumps({"generated_at_ms": NOW - 7 * 60 * 60 * 1000, "qualified": [{"pool": NONCORE_A}]})

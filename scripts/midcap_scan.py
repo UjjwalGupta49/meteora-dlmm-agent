@@ -29,7 +29,6 @@ METEORA_POOL_URL = "https://dlmm.datapi.meteora.ag/pools/"
 JUP_QUOTE_URL = "https://lite-api.jup.ag/swap/v1/quote"
 USER_AGENT = "meteora-agent/1.0"
 
-SOL_MINT = "So11111111111111111111111111111111111111112"
 # Keep these in sync with scripts.token_safety defaults; stage2 lets that gate
 # load user-owned trading_limits by passing config=None.
 DEFAULT_MIN_AGE_HOURS = 48
@@ -130,15 +129,23 @@ def universe_mints(limits):
     return mints
 
 
-def quote_mints(limits):
-    universe = limits.get("universe") or {}
-    gas = universe.get("gas_reserve_mint") or {}
-    allowed = universe.get("allowed_mints") or {}
-    mints = {allowed.get("USDC"), gas.get("SOL"), SOL_MINT}
-    return {mint for mint in mints if isinstance(mint, str) and mint}
+def configured_mints(config, key):
+    values = config.get(key) or []
+    return [mint for mint in values if isinstance(mint, str) and mint]
 
 
-def usdc_mint(limits):
+def quote_mints(config):
+    return set(configured_mints(config, "discovery_quote_mints"))
+
+
+def executable_quote_mints(config):
+    return set(configured_mints(config, "executable_quote_mints"))
+
+
+def usdc_mint(config, limits):
+    executable = configured_mints(config, "executable_quote_mints")
+    if executable:
+        return executable[0]
     return ((limits.get("universe") or {}).get("allowed_mints") or {}).get("USDC")
 
 
@@ -357,10 +364,16 @@ def dexscreener_pairs(data):
     return pairs if isinstance(pairs, list) else []
 
 
-def discover_token_pool_addresses(data, mint, allowed_quote_mints):
+def discover_token_pool_refs(data, mint, allowed_quote_mints):
     rows = [row for row in dexscreener_pairs(data) if isinstance(row, dict) and dexscreener_dlmm_quote_pool(row, mint, allowed_quote_mints)]
     rows.sort(key=dexscreener_volume_h24, reverse=True)
-    return [dexscreener_pool_address(row) for row in rows[:DEXSCREENER_MAX_POOLS_PER_TOKEN]]
+    return [
+        {
+            "pool": dexscreener_pool_address(row),
+            "quote_mint": (row.get("quoteToken") or {}).get("address"),
+        }
+        for row in rows[:DEXSCREENER_MAX_POOLS_PER_TOKEN]
+    ]
 
 
 def extract_pool_fee_windows(pool):
@@ -389,7 +402,7 @@ def pool_projection(pool):
     return projected, acceleration, windows_partial
 
 
-def build_pool_candidate(token, pool, config):
+def build_pool_candidate(token, pool, config, quote_mint):
     projection = pool_projection(pool)
     if projection is None:
         return None
@@ -409,6 +422,7 @@ def build_pool_candidate(token, pool, config):
         "fees_24h": number(fees.get("24h")),
         "trade_volume_24h": number(volume.get("24h")),
         "projected_fee_tvl_pct_day": projected,
+        "quote_mint": quote_mint,
         "acceleration": acceleration,
         "price_impact_bps": None,
         "safety_report_hash": (token.get("safety") or {}).get("report_hash"),
@@ -442,18 +456,20 @@ def stage3_pools(tokens, config, limits, token_pools_fetcher=None, pool_fetcher=
     token_pools_fetcher = token_pools_fetcher or default_token_pools_fetcher
     pool_fetcher = pool_fetcher or default_pool_fetcher
     stats = stats or PoolScanStats()
-    allowed_quote_mints = quote_mints(limits)
+    allowed_quote_mints = quote_mints(config)
     best, rejects, seen_reject = {}, [], set()
     for token in tokens:
         mint = token_id(token)
         try:
-            addresses = discover_token_pool_addresses(token_pools_fetcher(mint), mint, allowed_quote_mints)
+            pool_refs = discover_token_pool_refs(token_pools_fetcher(mint), mint, allowed_quote_mints)
         except Exception:
             reject(rejects, mint, "pool", "token_pools_http")
             stats.record(0)
             continue
-        stats.record(len(addresses))
-        for address in addresses:
+        stats.record(len(pool_refs))
+        for ref in pool_refs:
+            address = ref.get("pool")
+            quote_mint = ref.get("quote_mint")
             try:
                 pool = pool_fetcher(address)
             except Exception:
@@ -465,6 +481,9 @@ def stage3_pools(tokens, config, limits, token_pools_fetcher=None, pool_fetcher=
             if token_address(pool, "token_x") != mint:
                 reject(rejects, mint, "pool", "candidate_not_token_x")
                 continue
+            if token_address(pool, "token_y") != quote_mint:
+                reject(rejects, mint, "pool", "candidate_not_quote_token_y")
+                continue
             reason = pool_rejection_reason(pool, config)
             if reason is not None:
                 key = (mint, reason)
@@ -472,11 +491,12 @@ def stage3_pools(tokens, config, limits, token_pools_fetcher=None, pool_fetcher=
                     reject(rejects, mint, "pool", reason)
                     seen_reject.add(key)
                 continue
-            candidate = build_pool_candidate(token, pool, config)
+            candidate = build_pool_candidate(token, pool, config, quote_mint)
             if candidate is None:
                 continue
-            if mint not in best or candidate["projected_fee_tvl_pct_day"] > best[mint]["projected_fee_tvl_pct_day"]:
-                best[mint] = candidate
+            key = (mint, quote_mint)
+            if key not in best or candidate["projected_fee_tvl_pct_day"] > best[key]["projected_fee_tvl_pct_day"]:
+                best[key] = candidate
     ordered = sorted(best.values(), key=lambda row: row["projected_fee_tvl_pct_day"], reverse=True)
     return ordered[:integer(config.get("max_qualified"))], rejects, stats
 
@@ -520,7 +540,8 @@ def default_quote_fetcher(usdc, mint, amount_raw, direct):
 def stage4_verify(candidates, config, limits, quote_fetcher=None):
     quote_fetcher = quote_fetcher or default_quote_fetcher
     rejects, out = [], []
-    usdc = usdc_mint(limits)
+    usdc = usdc_mint(config, limits)
+    executable_mints = executable_quote_mints(config)
     amount_raw = int(round(number(config.get("probe_size_usd")) * (10 ** USDC_DECIMALS)))
     for candidate in candidates:
         mint = candidate["mint"]
@@ -539,6 +560,13 @@ def stage4_verify(candidates, config, limits, quote_fetcher=None):
             continue
         if not route_has_pool(unrestricted or {}, candidate["pool"]):
             reject(rejects, mint, "verify", "not_in_unrestricted_route")
+            continue
+        quote_mint = candidate.get("quote_mint")
+        if quote_mint is not None and quote_mint not in executable_mints:
+            row = dict(candidate)
+            row["price_impact_bps"] = None
+            row["depth_unverified"] = True
+            out.append(row)
             continue
         try:
             direct = quote_fetcher(usdc, mint, amount_raw, True)
@@ -559,16 +587,20 @@ def stage4_verify(candidates, config, limits, quote_fetcher=None):
 
 
 def compact_qualified(row):
-    return {
+    out = {
         "acceleration": row["acceleration"],
         "mint": row["mint"],
         "pool": row["pool"],
         "price_impact_bps": row["price_impact_bps"],
         "projected_fee_tvl_pct_day": row["projected_fee_tvl_pct_day"],
+        "quote_mint": row["quote_mint"],
         "safety_report_hash": row["safety_report_hash"],
         "symbol": row["symbol"],
         "windows_partial": row["windows_partial"],
     }
+    if "depth_unverified" in row:
+        out["depth_unverified"] = row["depth_unverified"]
+    return out
 
 
 def load_open_positions(path: Path = OPEN_POSITIONS_PATH):
@@ -642,10 +674,12 @@ def recent_recommended_pools(path: Path, ts_ms: int):
     return recent
 
 
-def append_recommendations(path: Path, qualified, open_positions, ts_ms):
+def append_recommendations(path: Path, qualified, open_positions, ts_ms, executable_mints):
     held = held_pool_addresses(open_positions)
     recent = recent_recommended_pools(path, ts_ms)
     for row in qualified:
+        if row.get("quote_mint") not in executable_mints:
+            continue
         if row["pool"] in held or row["pool"] in recent:
             continue
         append_jsonl(path, {
@@ -654,6 +688,7 @@ def append_recommendations(path: Path, qualified, open_positions, ts_ms):
             "mint": row["mint"],
             "pool": row["pool"],
             "projected_fee_tvl_pct_day": row["projected_fee_tvl_pct_day"],
+            "quote_mint": row["quote_mint"],
             "recommended_action": "consider_enter",
             "source": "midcap_scan",
             "status": "active",
@@ -691,7 +726,7 @@ def stage5_outputs(ts_ms, funnel, qualified, rejects, config, open_positions=Non
         "rejects_sample": _spread_sample(rejects),
         "ts_ms": ts_ms,
     })
-    append_recommendations(recommendations_path, qualified, open_positions, ts_ms)
+    append_recommendations(recommendations_path, qualified, open_positions, ts_ms, executable_quote_mints(config))
 
 
 def scan_once(ts_ms=None, http=http_json, evaluator=None, token_pools_fetcher=None, pool_fetcher=None, quote_fetcher=None):
