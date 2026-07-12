@@ -68,6 +68,12 @@ class TradeDecisionControlTests(unittest.TestCase):
 
 
 class LearningTargetHealthTests(unittest.TestCase):
+    HEALTHY_TARGETS = (
+        ('meteorareflect', '80091d901ebe'),
+        ('meteoralab', '47ea55e6c27b'),
+        ('meteoraresearch', '8e9c111efdb3'),
+    )
+
     def setUp(self):
         self.runner = mock.Mock()
 
@@ -76,20 +82,25 @@ class LearningTargetHealthTests(unittest.TestCase):
         path.mkdir(parents=True, exist_ok=True)
         (path / 'jobs.json').write_text(json.dumps({'jobs': jobs}))
 
+    def write_healthy_targets(self, root: Path, *, last_run_at: str | None = None) -> None:
+        fresh_run = last_run_at or datetime.now(timezone.utc).isoformat()
+        for profile, job_id in self.HEALTHY_TARGETS:
+            self.write_jobs(root, profile, [{
+                'id': job_id,
+                'last_status': 'ok',
+                'last_run_at': fresh_run,
+                'state': 'scheduled',
+            }])
+
     def test_overdue_successful_run_notifies(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             stale = (datetime.now(timezone.utc) - timedelta(hours=7)).isoformat()
+            self.write_healthy_targets(root)
             self.write_jobs(root, 'meteorareflect', [{
                 'id': '80091d901ebe',
                 'last_status': 'ok',
                 'last_run_at': stale,
-                'state': 'scheduled',
-            }])
-            self.write_jobs(root, 'meteoralab', [{
-                'id': '47ea55e6c27b',
-                'last_status': 'ok',
-                'last_run_at': datetime.now(timezone.utc).isoformat(),
                 'state': 'scheduled',
             }])
             result = mw.check_learning_target_jobs(jobs_root=root, notify_fn=self.runner)
@@ -102,7 +113,7 @@ class LearningTargetHealthTests(unittest.TestCase):
             root = Path(td)
             stale_claim = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
             fresh_run = datetime.now(timezone.utc).isoformat()
-            for profile, job_id in (('meteorareflect', '80091d901ebe'), ('meteoralab', '47ea55e6c27b')):
+            for profile, job_id in self.HEALTHY_TARGETS:
                 self.write_jobs(root, profile, [{
                     'id': job_id,
                     'last_status': 'ok',
@@ -111,24 +122,57 @@ class LearningTargetHealthTests(unittest.TestCase):
                     'fire_claim': {'at': stale_claim},
                 }])
             result = mw.check_learning_target_jobs(jobs_root=root, notify_fn=self.runner)
-            self.assertEqual(result['incidents'], 2)
+            self.assertEqual(result['incidents'], 3)
             events = {call[0][0] for call in self.runner.call_args_list}
             self.assertEqual(events, {'learning_stale_claim'})
+
+    def test_stale_claim_while_running_notifies(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stale_claim = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+            fresh_run = datetime.now(timezone.utc).isoformat()
+            self.write_healthy_targets(root, last_run_at=fresh_run)
+            self.write_jobs(root, 'meteoraresearch', [{
+                'id': '8e9c111efdb3',
+                'last_status': 'ok',
+                'last_run_at': fresh_run,
+                'state': 'running',
+                'fire_claim': {'at': stale_claim},
+            }])
+            result = mw.check_learning_target_jobs(jobs_root=root, notify_fn=self.runner)
+            self.assertEqual(result['incidents'], 1)
+            event, message, dedupe_key, _min_interval = self.runner.call_args[0]
+            self.assertEqual(event, 'learning_stale_claim')
+            self.assertIn('meteoraresearch/8e9c111efdb3', message)
+            self.assertEqual(dedupe_key, 'learning_stale_claim:meteoraresearch:8e9c111efdb3')
+
+    def test_research_overdue_notifies(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stale = (datetime.now(timezone.utc) - timedelta(hours=9)).isoformat()
+            self.write_healthy_targets(root)
+            self.write_jobs(root, 'meteoraresearch', [{
+                'id': '8e9c111efdb3',
+                'last_status': 'ok',
+                'last_run_at': stale,
+                'state': 'scheduled',
+            }])
+            result = mw.check_learning_target_jobs(jobs_root=root, notify_fn=self.runner)
+            self.assertEqual(result['incidents'], 1)
+            event, message, dedupe_key, _min_interval = self.runner.call_args[0]
+            self.assertEqual(event, 'learning_target_overdue')
+            self.assertIn('meteoraresearch/8e9c111efdb3', message)
+            self.assertEqual(dedupe_key, 'learning_target_overdue:meteoraresearch:8e9c111efdb3')
 
     def test_error_status_notifies(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             fresh_run = datetime.now(timezone.utc).isoformat()
+            self.write_healthy_targets(root, last_run_at=fresh_run)
             self.write_jobs(root, 'meteorareflect', [{
                 'id': '80091d901ebe',
                 'last_status': 'error',
                 'last_error': 'reflection wrapper boom',
-                'last_run_at': fresh_run,
-                'state': 'scheduled',
-            }])
-            self.write_jobs(root, 'meteoralab', [{
-                'id': '47ea55e6c27b',
-                'last_status': 'ok',
                 'last_run_at': fresh_run,
                 'state': 'scheduled',
             }])
@@ -142,8 +186,8 @@ class LearningTargetHealthTests(unittest.TestCase):
     def test_missing_job_notifies(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
+            self.write_healthy_targets(root)
             self.write_jobs(root, 'meteorareflect', [{'id': 'other', 'last_status': 'ok'}])
-            self.write_jobs(root, 'meteoralab', [{'id': '47ea55e6c27b', 'last_status': 'ok', 'last_run_at': datetime.now(timezone.utc).isoformat()}])
             result = mw.check_learning_target_jobs(jobs_root=root, notify_fn=self.runner)
             self.assertEqual(result['incidents'], 1)
             self.assertEqual(self.runner.call_args[0][0], 'learning_target_missing')
