@@ -108,13 +108,13 @@ def _parse_claim_at(fire_claim) -> datetime | None:
 
 
 def is_in_flight(job: dict) -> bool:
+    claim_at = _parse_claim_at(job.get('fire_claim'))
+    if claim_at is not None:
+        now = datetime.now(timezone.utc)
+        return (now - claim_at).total_seconds() < CLAIM_TTL_SECONDS
     if job.get('state') == 'running':
         return True
-    claim_at = _parse_claim_at(job.get('fire_claim'))
-    if claim_at is None:
-        return False
-    now = datetime.now(timezone.utc)
-    return (now - claim_at).total_seconds() < CLAIM_TTL_SECONDS
+    return False
 
 
 def is_due(job: dict | None, interval_hours: float) -> bool:

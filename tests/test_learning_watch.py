@@ -13,13 +13,13 @@ SPEC.loader.exec_module(lw)
 
 
 class LearningWatchInFlightTests(unittest.TestCase):
-    def test_running_is_in_flight_even_with_stale_claim(self):
+    def test_stale_running_claim_is_not_in_flight(self):
         stale_at = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
         job = {
             'state': 'running',
             'fire_claim': {'at': stale_at},
         }
-        self.assertTrue(lw.is_in_flight(job))
+        self.assertFalse(lw.is_in_flight(job))
 
     def test_fresh_claim_is_in_flight(self):
         fresh_at = (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat()
@@ -42,6 +42,10 @@ class LearningWatchInFlightTests(unittest.TestCase):
     def test_no_claim_not_running_is_not_in_flight(self):
         job = {'state': 'scheduled', 'fire_claim': None}
         self.assertFalse(lw.is_in_flight(job))
+
+    def test_running_without_parseable_claim_is_in_flight(self):
+        job = {'state': 'running', 'fire_claim': None}
+        self.assertTrue(lw.is_in_flight(job))
 
 
 if __name__ == '__main__':
