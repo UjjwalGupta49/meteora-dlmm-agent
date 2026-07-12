@@ -27,6 +27,7 @@ PROFILE_DEFAULTS = {
     'meteoralab': ('47ea55e6c27b', 6.0),
     'meteorareflect': ('80091d901ebe', 4.0),
 }
+CLAIM_TTL_SECONDS = 300
 
 
 def append_trigger_log(row: dict) -> None:
@@ -91,10 +92,29 @@ def load_job(profile: str, job_id: str) -> dict | None:
     return None
 
 
+def _parse_claim_at(fire_claim) -> datetime | None:
+    if not isinstance(fire_claim, dict):
+        return None
+    at = fire_claim.get('at')
+    if not isinstance(at, str):
+        return None
+    try:
+        then = datetime.fromisoformat(at)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=timezone.utc)
+        return then
+    except Exception:
+        return None
+
+
 def is_in_flight(job: dict) -> bool:
-    if job.get('fire_claim') is not None:
+    if job.get('state') == 'running':
         return True
-    return job.get('state') == 'running'
+    claim_at = _parse_claim_at(job.get('fire_claim'))
+    if claim_at is None:
+        return False
+    now = datetime.now(timezone.utc)
+    return (now - claim_at).total_seconds() < CLAIM_TTL_SECONDS
 
 
 def is_due(job: dict | None, interval_hours: float) -> bool:
