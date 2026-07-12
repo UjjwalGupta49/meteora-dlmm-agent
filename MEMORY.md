@@ -4,8 +4,8 @@
 - Live scope: Meteora DLMM HYPE/USDC core + gated non-core via scanner/token_safety. SOL gas reserve >=0.25.
 - Per-position cap $500 user limit; multiple positions allowed.
 - Fail closed: stale/disagreeing data, emergency stop, sync unknown, executor sim failure; pendings scope same position/operation only.
-- Portfolio: **1 open** core `two_sided_spot_lp`: ANCx EoWX6h ~$257 in-range/active-at-bin edge ~27%; pending none; claimable ~$0.12 (claim-check wait).
-- **Latest grade:** alpha_scoreboard pnl_vs_hold_hype **-$13.20** (24h delta -$0.36); ANCx is **best** owned/best-available 24h Fee/TVL (0.0985%); add blocked sizer=0; Jupiter route-share still favors 6F4r for forward flow.
+- Portfolio: **1 open** core `two_sided_spot_lp`: ANCx EoWX6h ~$258 in-range/active-at-bin edge ~37%; pending none; claimable ~$0.16 (defer batch claim until active_portfolio_review).
+- **Latest grade:** alpha_scoreboard pnl_vs_hold_hype **-$14.06** (24h delta -$0.85); ANCx **best** owned 24h Fee/TVL (0.0743%); 6F4r leads best-available (0.1659%); add blocked sizer=0; Jupiter route-share 75% 6F4r.
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18
