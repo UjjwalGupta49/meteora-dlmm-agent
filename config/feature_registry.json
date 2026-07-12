@@ -29,29 +29,70 @@
       "live_submit_permission": "unchanged",
       "promoted_at_ms": 1782369049760,
       "score": 1.0
+    },
+    {
+      "candidate_id": "seed_calm_high_fee",
+      "demoted_at_ms": 1783838601764,
+      "demotion_reason": "latest feature_lab replay over 4994 snapshots no longer supports promotion: lift=-0.6714, n_true=1531, n_false=3443, outcome_basis=mixed; keep as context only, not add authority",
+      "feature_family": "fee_velocity",
+      "hypothesis": "High absolute fee velocity during low source disagreement identifies clean LP fee opportunity",
+      "live_submit_permission": "unchanged",
+      "promoted_at_ms": 1783074494057,
+      "score": 0.455
+    },
+    {
+      "candidate_id": "cand_pool_fee_hi_cex_vol_low",
+      "demoted_at_ms": 1783838601764,
+      "demotion_reason": "latest feature_lab replay over 4994 snapshots no longer supports promotion: lift=-0.3833, n_true=703, n_false=4278, outcome_basis=mixed; high pool fee with collapsed CEX volume is monitor context only",
+      "feature_family": "fee_velocity",
+      "hypothesis": "High pool fee velocity with collapsed CEX volume_growth_ratio identifies divergent fee prints whose forward 1h persistence should be tested before treat-as-add context",
+      "live_submit_permission": "unchanged",
+      "promoted_at_ms": 1783081820397,
+      "score": 0.1968
     }
   ],
   "description": "Local registry for research-discovered features promoted by feature_lab after replay/local-history evidence. This file does not grant live-submit permission.",
   "promoted_features": [
     {
-      "candidate_id": "seed_calm_high_fee",
+      "candidate_id": "cand_q14_fee_collapse_pos_nonpos_1783728086",
       "evaluation": {
-        "lift": 0.455,
-        "n_false": 1493,
-        "n_true": 903,
-        "n_unknown_fields": 7,
-        "outcome_mean_false": 555.6011,
-        "outcome_mean_true": 808.3736
+        "lift": 1.3769,
+        "n_false": 4855,
+        "n_true": 51,
+        "n_unknown_fields": 76,
+        "outcome_basis": "mixed",
+        "outcome_mean_false": 3.4542,
+        "outcome_mean_true": 8.2103
       },
       "feature_family": "fee_velocity",
-      "hypothesis": "High absolute fee velocity during low source disagreement identifies clean LP fee opportunity",
+      "hypothesis": "Open HYPE/USDC positions that remain formally/economically in range while aggregate pool fee velocity collapses below 50 USD/h and packet-level position fee velocity is non-positive may predict weak next-hour fee capture; treat as no-add and earnings-floor/venue-range review context until scored.",
       "live_submit_permission": "unchanged",
       "predicate": {
         "all": [
           {
-            "field": "fee_velocity_usd_per_hour",
+            "field": "position_count",
             "op": ">",
-            "value": 700
+            "value": 0
+          },
+          {
+            "field": "any_position_econ_oor",
+            "op": "==",
+            "value": false
+          },
+          {
+            "field": "fee_velocity_usd_per_hour",
+            "op": "<",
+            "value": 50
+          },
+          {
+            "field": "fee_velocity_change_pct",
+            "op": "<",
+            "value": -80
+          },
+          {
+            "field": "position_fee_velocity_usd_per_hour",
+            "op": "<=",
+            "value": 0
           },
           {
             "field": "source_disagreement_bps",
@@ -60,38 +101,8 @@
           }
         ]
       },
-      "promoted_at_ms": 1783074494057,
-      "score": 0.455
-    },
-    {
-      "candidate_id": "cand_pool_fee_hi_cex_vol_low",
-      "evaluation": {
-        "lift": 0.1968,
-        "n_false": 1978,
-        "n_true": 453,
-        "n_unknown_fields": 0,
-        "outcome_mean_false": 628.5577,
-        "outcome_mean_true": 752.2531
-      },
-      "feature_family": "fee_velocity",
-      "hypothesis": "High pool fee velocity with collapsed CEX volume_growth_ratio identifies divergent fee prints whose forward 1h persistence should be tested before treat-as-add context",
-      "live_submit_permission": "unchanged",
-      "predicate": {
-        "all": [
-          {
-            "field": "fee_velocity_usd_per_hour",
-            "op": ">",
-            "value": 500
-          },
-          {
-            "field": "volume_growth_ratio",
-            "op": "<",
-            "value": 0.05
-          }
-        ]
-      },
-      "promoted_at_ms": 1783081820397,
-      "score": 0.1968
+      "promoted_at_ms": 1783838532817,
+      "score": 1.0
     }
   ],
   "promotion_policy": {
@@ -104,5 +115,5 @@
     "requires_predicate": true
   },
   "schema_version": 1,
-  "updated_at_ms": 1783414891664
+  "updated_at_ms": 1783838763235
 }

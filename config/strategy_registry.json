@@ -319,6 +319,10 @@
       "display_name": "Two-sided Spot LP (coverage candidate)",
       "enabled": true,
       "entry_lens": "balanced_spot_when_no_strong_trend_and_gates_clean",
+      "evaluation_notes": [
+        "scorecard 2026-07-12: strategy n=46 (45 closed + 1 open), avg active-at-bin 93.05%, econ-OOR 6.95%, fee yield 1.555%/day; pnl_vs_hold_at_entry_usd roughly flat (-0.10) and realized estimate -19.05",
+        "side-level two-sided cohort n=62 currently has higher active time and fee yield than one-sided; still require position-level fee capture plus cost/IL arithmetic before adding exposure"
+      ],
       "exit_learning_policy": "Invalidation: economically OOR > 2h, or vol regime jumps above the width the entry was sized for. Grade in scorecard by strategy_id.",
       "id": "two_sided_spot_lp",
       "negative_evidence": [

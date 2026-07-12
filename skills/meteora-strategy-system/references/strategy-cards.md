@@ -115,7 +115,7 @@ Every card must be judged against `research/strategy_scorecard.json` and `histor
 - Invalidation: economically out of range > 2h, or realized vol regime jumps to `volatile` while position width was sized for `calm`.
 - Compare own `position_fee_velocity` against pool fee velocity share; persistent underearning while in range is evidence the width or pool is wrong.
 
-**Outcome evidence (scorecard 2026-07-04):** n=7 (6 closed + 1 open), closed cohort avg active-at-bin 100%, fee yield ~0.61%/day on ledger; `pnl_vs_hold_at_entry_usd` positive on closed legs but portfolio **primary** grade `pnl_vs_hold_hype` still −$72 vs hold-HYPE on equity curve — IL/drift on rally dominates headline equity. Grade management: operator reset closed five-stack; anti-incumbency close on 2CmfH9 when live velocity hit earnings floor; new EKBt entry ~$200 r24 with weak m5 flow sized down. Do not treat pool fee spikes as add authority when position_fee_velocity is near floor (latest wake ~0.00014/h with 6h grace clock).
+**Outcome evidence (scorecard 2026-07-12):** n=46 (45 closed + 1 open), avg active-at-bin 93.05%, avg econ-OOR 6.95%, fee yield ~1.555%/day; strategy-level `pnl_vs_hold_at_entry_usd` roughly flat (−$0.10) and realized estimate −$19.05, while side-level two-sided cohort (n=62) out-earns one-sided per dollar-day (82.11% active time, 1.3631%/day fee yield). The open ANCx position remains formally/economically in range and can earn during fee bursts; however, do not treat aggregate pool-fee spikes as add authority unless position-level fee capture and cost/IL arithmetic also support it. Portfolio primary grade still tracks `pnl_vs_hold_hype` separately and can lag during HYPE rallies.
 
 ## one_sided_hype_ask_lp
 
