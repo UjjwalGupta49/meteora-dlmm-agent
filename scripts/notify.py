@@ -57,10 +57,16 @@ def main() -> int:
     ap.add_argument('--message', required=True)
     ap.add_argument('--dedupe-key')
     ap.add_argument('--min-interval-seconds', type=int, default=0)
+    ap.add_argument('--severity')
+    ap.add_argument('--incident-id')
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
 
     out = {'event': args.event, 'sent': False}
+    if args.severity:
+        out['severity'] = args.severity
+    if args.incident_id:
+        out['incident_id'] = args.incident_id
     now_ms = int(time.time() * 1000)
 
     if args.dedupe_key and args.min_interval_seconds > 0:
@@ -80,7 +86,11 @@ def main() -> int:
         print(json.dumps(out, sort_keys=True))
         return 0
 
-    text = f"[meteora-agent] {args.event}\n{args.message}"[:MAX_TEXT]
+    header = f"[meteora-agent] {args.event}"
+    if args.severity or args.incident_id:
+        tags = " ".join(part for part in (args.severity, args.incident_id) if part)
+        header = f"{header} [{tags}]"
+    text = f"{header}\n{args.message}"[:MAX_TEXT]
     if args.dry_run:
         out.update(sent=False, reason='dry_run')
         print(json.dumps(out, sort_keys=True))
