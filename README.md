@@ -34,8 +34,13 @@ Learning jobs (research / lab / reflect) use `deploy/hermes/profiles/shared/lear
 - scripts/market_watch.py: live non-LLM collector and wake evaluator. It loads only public watcher env vars from /root/.hermes/.env when run from a plain SSH shell.
 - scripts/trade_decision_gate.py: strict wakeAgent gate output with stale/malformed state checks.
 - scripts/alpha_scoreboard.py: deterministic north-star scoreboard (`pnl_vs_hold_hype_usd`, owned/best-available 24h Fee/TVL tables); writes runtime output to `research/alpha_scoreboard.json`.
+- scripts/fee_console.py: read-only fee-first demo console over local agent artifacts (`state/open_positions.json`, `state/incidents.json`, `state/latest_market_packet.json`). Binds to `127.0.0.1:8790` by default; use SSH port-forwarding for remote viewing. GET-only (`/`, `/api/summary`, `/incidents/<id>`); no trading, mutation, or live network calls.
 - scripts/execution.py: serialized live execution boundary with fail-closed state reads, independent risk checks, durable pre-send signatures, and truthful submission/confirmation reconciliation. Rebalance fully closes the old position, waits for chain resync, then resumes the same parent ID to create a new position; it does not perform an automatic swap. Verification omits --submit.
 - scripts/replay_wake_policy.py: replay evaluator for reflection.
+
+## Fee console (local / SSH tunnel)
+
+`scripts/fee_console.py` is a read-only GET-only HTTP view of fee desk state. Default bind is `127.0.0.1:8790`; reach a remote VM via SSH port-forward (for example `ssh -L 8790:127.0.0.1:8790 root@<vm>`). Optional unit: `deploy/systemd/meteora-fee-console.service` (localhost-only under `/root/meteora-agent`; not enabled by default).
 
 ## Manual verification commands from plain SSH
 
@@ -43,6 +48,7 @@ Learning jobs (research / lab / reflect) use `deploy/hermes/profiles/shared/lear
 env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin python3 scripts/market_watch.py --once --print-summary
 python3 scripts/trade_decision_gate.py
 python3 scripts/alpha_scoreboard.py --print-summary
+python3 scripts/fee_console.py --host 127.0.0.1 --port 8790
 python3 scripts/replay_wake_policy.py --history history/market_snapshots.jsonl
 npm test
 python3 scripts/execution.py no_action
