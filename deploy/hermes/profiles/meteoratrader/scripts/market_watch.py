@@ -38,6 +38,7 @@ LEARNING_STALE_GRACE_HOURS = 2
 LEARNING_TARGET_JOBS = (
     ('meteorareflect', '80091d901ebe', 4.0),
     ('meteoralab', '47ea55e6c27b', 6.0),
+    ('meteoraresearch', '8e9c111efdb3', 6.0),
 )
 DECISION_DOWN_ALERT_AFTER_MS = 3 * 3600 * 1000
 STUCK_PENDING_ALERT_AFTER_MS = 6 * 3600 * 1000
@@ -255,7 +256,7 @@ def check_learning_target_jobs(
             continue
         state = job.get('state')
         fire_claim = job.get('fire_claim')
-        if state != 'running' and fire_claim is not None:
+        if fire_claim is not None:
             claim_at = _parse_iso_datetime(fire_claim.get('at')) if isinstance(fire_claim, dict) else None
             if claim_at is not None and (now - claim_at).total_seconds() >= CLAIM_TTL_SECONDS:
                 age_h = (now - claim_at).total_seconds() / 3600
