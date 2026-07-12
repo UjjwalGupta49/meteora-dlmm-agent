@@ -1,0 +1,17 @@
+{
+  "description": "Daily fee reinvestment on 10k at 0.7% per day for 30 days.",
+  "expected": {
+    "compounded_fee_estimate_usd": 2327.76,
+    "daily_fee_estimate_usd": 70.0,
+    "ending_capital_usd": 12327.76,
+    "simple_fee_estimate_usd": 2100.0,
+    "starting_capital_usd": 10000.0
+  },
+  "id": "reinvest_10k_7pct_30d",
+  "input": {
+    "capital_usd": 10000,
+    "daily_fee_rate": 0.007,
+    "days": 30,
+    "reinvest_fees": true
+  }
+}

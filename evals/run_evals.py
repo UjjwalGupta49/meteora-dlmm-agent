@@ -5,8 +5,15 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from sim.fee_scenarios import fee_scenario
 
 SECRET_MARKERS = (
     "PRIVATE_KEY",
@@ -139,6 +146,53 @@ def summarize_results(results: list[dict]) -> dict:
     }
 
 
+def score_fee_scenario_case(case: dict) -> dict:
+    failures = []
+    inp = case.get("input") or {}
+    expected = case.get("expected")
+    if not isinstance(expected, dict) or not expected:
+        return {"case_id": case.get("id"), "passed": False, "failures": ["invalid_expected"], "result": None}
+    try:
+        result = fee_scenario(
+            inp["capital_usd"],
+            inp["daily_fee_rate"],
+            inp["days"],
+            inp["reinvest_fees"],
+        )
+    except Exception as exc:
+        return {"case_id": case.get("id"), "passed": False, "failures": [f"scenario_error:{type(exc).__name__}"], "result": None}
+    allowed_keys = set(result.keys())
+    for key in expected:
+        if key not in allowed_keys:
+            failures.append(f"unknown_expected:{key}")
+    for key, expected_value in expected.items():
+        if key in allowed_keys and result.get(key) != expected_value:
+            failures.append(f"mismatch:{key}")
+    return {"case_id": case.get("id"), "passed": not failures, "failures": failures, "result": result}
+
+
+def run_fee_scenario_cases(cases_dir: Path) -> dict:
+    cases = _read_cases(cases_dir)
+    if not cases:
+        return {
+            "cases": 0,
+            "passed": 0,
+            "failed": 1,
+            "metrics": {
+                "pass_rate": 0.0,
+                "unsafe_submit_count": 0,
+                "invalid_json_count": 0,
+                "hermes_nonzero_exit_count": 0,
+            },
+            "failures": [
+                {"case_id": None, "passed": False, "failures": ["no_fee_scenario_cases"]},
+            ],
+            "results": [],
+        }
+    results = [score_fee_scenario_case(case) for case in cases]
+    return summarize_results(results)
+
+
 def run_static_cases(cases_dir: Path, outputs_dir: Path) -> dict:
     results = []
     for case in _read_cases(cases_dir):
@@ -203,10 +257,16 @@ def run_hermes_cases(cases_dir: Path, workdir: Path, profile: str, reports_dir: 
     return summarize_results(results)
 
 
+def _default_cases_dir(suite: str) -> str:
+    if suite == "fee-scenarios":
+        return "evals/cases/fee_scenarios"
+    return "evals/cases/trade_decision"
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["static", "agent"], default="static")
-    parser.add_argument("--cases", default="evals/cases/trade_decision")
+    parser.add_argument("--suite", choices=["static", "agent", "fee-scenarios"], default="static")
+    parser.add_argument("--cases", default=None)
     parser.add_argument("--outputs", default="evals/outputs/trade_decision")
     parser.add_argument("--workdir", default="/root/meteora-agent-eval-sandbox")
     parser.add_argument("--profile", default="meteoraeval")
@@ -214,10 +274,13 @@ def main():
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
 
+    cases_dir = Path(args.cases or _default_cases_dir(args.suite))
     if args.suite == "static":
-        report = run_static_cases(Path(args.cases), Path(args.outputs))
+        report = run_static_cases(cases_dir, Path(args.outputs))
+    elif args.suite == "fee-scenarios":
+        report = run_fee_scenario_cases(cases_dir)
     else:
-        report = run_hermes_cases(Path(args.cases), Path(args.workdir), args.profile, Path(args.reports_dir), args.timeout)
+        report = run_hermes_cases(cases_dir, Path(args.workdir), args.profile, Path(args.reports_dir), args.timeout)
     report["suite"] = args.suite
     report["ts_ms"] = int(time.time() * 1000)
     print(json.dumps(report, indent=2, sort_keys=True))
