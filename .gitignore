@@ -1,5 +1,6 @@
 # secrets — never commit
 .env
+.hermes/
 *.env
 auth.json*
 
@@ -38,3 +39,10 @@ coverage/
 .vscode/
 .idea/
 research/pair_scan.json
+.tmp_decision.json
+research/.market_posture_refresh_meta.json
+research/market_posture.json
+research/midcap_watchlist.json
+research/paper_summary.json
+scripts/_append_cron_decision.py
+scripts/_cron_journal_once.sh

@@ -21,6 +21,7 @@ import shlex
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path('/root/meteora-agent')
@@ -29,8 +30,15 @@ TRADE_DECISION_JOB_ID = 'a9b6df1b9a2c'
 TRIGGER_LOG = ROOT / 'logs' / 'watcher_triggers.jsonl'
 RUNNER_LOG = ROOT / 'logs' / 'watcher_trigger_runner.log'
 TRIGGER_LOCK = ROOT / 'state' / 'trade_decision_trigger.lock'
+TRADE_DECISION_CONTROL = ROOT / 'config' / 'trade_decision_control.json'
 AUTH_JSON = Path('/root/.hermes/auth.json')
 DELAY_SECONDS = 20
+CLAIM_TTL_SECONDS = 300
+LEARNING_STALE_GRACE_HOURS = 2
+LEARNING_TARGET_JOBS = (
+    ('meteorareflect', '80091d901ebe', 4.0),
+    ('meteoralab', '47ea55e6c27b', 6.0),
+)
 DECISION_DOWN_ALERT_AFTER_MS = 3 * 3600 * 1000
 STUCK_PENDING_ALERT_AFTER_MS = 6 * 3600 * 1000
 SCHEMA_LEAK_STATE = ROOT / 'state' / 'schema_leak_check.json'
@@ -179,6 +187,127 @@ def refresh_market_posture_if_stale() -> None:
         pass
 
 
+def trade_decision_control_enabled(control_path: Path | None = None) -> bool:
+    path = TRADE_DECISION_CONTROL if control_path is None else control_path
+    try:
+        raw = json.loads(path.read_text())
+    except Exception:
+        return False
+    return raw.get('enabled') is True
+
+
+def _parse_iso_datetime(value: str) -> datetime | None:
+    try:
+        then = datetime.fromisoformat(value)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=timezone.utc)
+        return then
+    except Exception:
+        return None
+
+
+def _find_job_by_id(jobs_data: dict, job_id: str) -> dict | None:
+    for job in jobs_data.get('jobs') or []:
+        if job.get('id') == job_id:
+            return job
+    return None
+
+
+def learning_jobs_path(profile: str, jobs_root: Path = Path('/root/.hermes/profiles')) -> Path:
+    return jobs_root / profile / 'cron' / 'jobs.json'
+
+
+def check_learning_target_jobs(
+    *,
+    jobs_root: Path = Path('/root/.hermes/profiles'),
+    now: datetime | None = None,
+    notify_fn=notify,
+) -> dict:
+    now = now or datetime.now(timezone.utc)
+    checked = 0
+    incidents = 0
+    for profile, job_id, interval_hours in LEARNING_TARGET_JOBS:
+        checked += 1
+        path = learning_jobs_path(profile, jobs_root)
+        try:
+            job = _find_job_by_id(json.loads(path.read_text()), job_id)
+        except Exception as exc:
+            notify_fn(
+                'learning_target_unreadable',
+                f'[HERMES] ⚠️ Learning target unreadable\n'
+                f'IMPACT: Cannot read {path}: {type(exc).__name__}; {profile}/{job_id} health is unknown.\n'
+                'ACTION: Inspect Hermes cron jobs.json for that profile.',
+                f'learning_target_unreadable:{profile}:{job_id}',
+                24 * 3600,
+            )
+            incidents += 1
+            continue
+        if job is None:
+            notify_fn(
+                'learning_target_missing',
+                f'[HERMES] ⚠️ Learning target missing\n'
+                f'IMPACT: Job {job_id} not found in {path}; the learning loop may be stalled.\n'
+                'ACTION: Restore the Hermes cron job definition for that profile.',
+                f'learning_target_missing:{profile}:{job_id}',
+                24 * 3600,
+            )
+            incidents += 1
+            continue
+        state = job.get('state')
+        fire_claim = job.get('fire_claim')
+        if state != 'running' and fire_claim is not None:
+            claim_at = _parse_iso_datetime(fire_claim.get('at')) if isinstance(fire_claim, dict) else None
+            if claim_at is not None and (now - claim_at).total_seconds() >= CLAIM_TTL_SECONDS:
+                age_h = (now - claim_at).total_seconds() / 3600
+                notify_fn(
+                    'learning_stale_claim',
+                    f'[HERMES] ⚠️ Stale learning fire claim\n'
+                    f'IMPACT: {profile}/{job_id} has a stale fire_claim ({age_h:.1f}h old) while state={state!r}; '
+                    'target work may not be scheduling.\n'
+                    'ACTION: Hermes should reclaim stale claims; verify the learning wrapper is firing.',
+                    f'learning_stale_claim:{profile}:{job_id}',
+                    24 * 3600,
+                )
+                incidents += 1
+        if job.get('last_status') == 'error':
+            error = str(job.get('last_error') or '')[:160]
+            notify_fn(
+                'learning_target_error',
+                f'[HERMES] ⚠️ Learning target error\n'
+                f'IMPACT: {profile}/{job_id}: {error}\n'
+                'ACTION: Check Hermes cron logs and the learning wrapper for that profile.',
+                f'learning_target_error:{profile}:{job_id}',
+                24 * 3600,
+            )
+            incidents += 1
+        elif job.get('last_status') == 'ok':
+            last_run_at = job.get('last_run_at')
+            overdue = False
+            hours_since = None
+            if last_run_at is None:
+                overdue = True
+            else:
+                then = _parse_iso_datetime(last_run_at)
+                if then is None:
+                    overdue = True
+                else:
+                    hours_since = (now - then).total_seconds() / 3600
+                    overdue = hours_since >= interval_hours + LEARNING_STALE_GRACE_HOURS
+            if overdue:
+                detail = f'{hours_since:.1f}h ago' if hours_since is not None else 'never recorded'
+                notify_fn(
+                    'learning_target_overdue',
+                    f'[HERMES] ⚠️ Learning target overdue\n'
+                    f'IMPACT: {profile}/{job_id} last successful run was {detail}; '
+                    f'expected every {interval_hours:g}h (+{LEARNING_STALE_GRACE_HOURS}h grace).\n'
+                    'ACTION: Check Hermes cron logs and the learning wrapper for that profile.',
+                    f'learning_target_overdue:{profile}:{job_id}',
+                    24 * 3600,
+                )
+                incidents += 1
+    return {'checked': checked, 'incidents': incidents}
+
+
 def decision_acted_on_position(position: str, since_ms: int) -> bool:
     try:
         lines = (ROOT / 'logs' / 'decisions.jsonl').read_text().splitlines()
@@ -263,15 +392,9 @@ def health_alerts() -> None:
             )
     except Exception:
         pass
-    # Reflection accountability: the teacher missing its 4h slots silently was
-    # how the learning loop stalled for 10 days. Alert if it goes quiet.
+    # Learning target accountability: wrapper ticker success hid reflection/lab outages.
     try:
-        hb = Path('/root/.hermes/profiles/meteorareflect/cron/ticker_last_success')
-        if hb.exists() and now / 1000 - hb.stat().st_mtime > 10 * 3600:
-            notify('reflection_down',
-                   f'No successful reflection run in {(now / 1000 - hb.stat().st_mtime) / 3600:.0f}h '
-                   '(mandate is every 4h). The learning loop is not closing.',
-                   'reflection_down', 24 * 3600)
+        check_learning_target_jobs()
     except Exception:
         pass
     # Learning-artifact integrity: these refresh every 5 minutes; silence means
@@ -395,6 +518,14 @@ def health_alerts() -> None:
 
 
 def schedule_trade_decision(reasons: list[str]) -> None:
+    if not trade_decision_control_enabled():
+        append_trigger_log({
+            'event': 'trade_decision_trigger_suppressed_control_disabled',
+            'wakeAgent': True,
+            'reasons': reasons,
+            'control_path': str(TRADE_DECISION_CONTROL),
+        })
+        return
     # Schedule the LLM trader after this no-agent cron tick releases locks.
     TRIGGER_LOCK.parent.mkdir(parents=True, exist_ok=True)
     RUNNER_LOG.parent.mkdir(parents=True, exist_ok=True)
