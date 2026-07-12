@@ -2,11 +2,10 @@
  "pair": "HYPE/USDC",
  "pools": [
   "ANCx141SujgVdbKz9NTEH8F38qWsnyyXsVju64aU3qLB",
-  "F2BstVuVWqBntH439tz7UXRHDwfCUFsrDzniZ2qjKLRT",
   "6F4rVnmVc1A2QDqpHn5cpQZfXugapFbGZTXEyaakpvVQ",
   "DXfnX2oCJAcfBC8A7MB1UamcrT9eeERxWP2RduHkrbN",
   "4vQaxcqAyJFcHXZg8o8XhmibJAwSW3CWDgfuRJUoE7wr"
  ],
  "source": "pool_universe_refresh:dexscreener+dlmm_snapshot",
- "updated_at_ms": 1783222204223
+ "updated_at_ms": 1783827003863
 }

@@ -70,7 +70,7 @@
     "bid-ask"
    ],
    "title": "Meteora official DLMM strategies and use cases",
-   "url": "https://docs.meteora.ag/product-overview/meteora-liquidity-pools/dlmm-overview/strategies-and-use-cases"
+   "url": "https://docs.meteora.ag/core-products/dlmm/strategies-and-use-cases"
   },
   {
    "id": "meteora_docs_dlmm_overview",
@@ -82,7 +82,7 @@
     "dynamic-fees"
    ],
    "title": "Meteora DLMM overview and fee mechanics",
-   "url": "https://docs.meteora.ag/product-overview/meteora-liquidity-pools/dlmm-overview/dlmm-program"
+   "url": "https://docs.meteora.ag/core-products/dlmm/what-is-dlmm"
   },
   {
    "extract": false,
@@ -126,6 +126,7 @@
    "url": "https://fapi.binance.com/futures/data/openInterestHist?symbol=HYPEUSDT&period=1h&limit=48"
   },
   {
+   "extract": false,
    "id": "gate_learn_dlmm_guide",
    "tags": [
     "external",
@@ -187,6 +188,7 @@
    "url": "https://api.geckoterminal.com/api/v2/networks/solana/tokens/98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g/pools"
   },
   {
+   "extract": false,
    "id": "jupiter_route_probe",
    "tags": [
     "external",

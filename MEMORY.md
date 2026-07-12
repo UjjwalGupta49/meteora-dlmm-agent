@@ -1,12 +1,11 @@
 # Meteora Agent Operational Memory
 
 ## Current stance
-- Live scope: Meteora DLMM HYPE/USDC only. SOL gas reserve >=0.25. HYPE indicators from Binance USD-M HYPEUSDT + Jupiter/Meteora/RPC; exclude HYPER pair from scope.
-- Per-position cap $500 user limit (`config/trading_limits.json`); multiple positions allowed; portfolio cap only if `max_total_exposure_usd` configured.
-- Fail closed: stale/disagreeing data, emergency stop, sync unknown before exposure increase, executor sim/build failure. Unresolved pendings block only the SAME position/operation.
-- Portfolio: **1 open** `two_sided_spot_lp`: **ANCx** EoWX6h r24 ~$259 in-range active-at-bin; live **~0.22/h** position fees (>>0.002 floor; 12h pred ≥0.079/h tracking). **6F4r** closed invalidation; F2Bst pending **expired_dropped** only.
-- Pending: none blocking live ops.
-- **Latest wake (fee_velocity_change + entry_opportunity 4vQax):** hold EoWX6h (~0.22/h, in-range active-at-bin); **declined 4vQax add** — position_sizer recommended_usd=0 (fixed_cost_check edge*lifetime $0.72<$0.88); pool fee -53% is context not position earnings. Claims wait (<$0.15).
+- Live scope: Meteora DLMM HYPE/USDC core + gated non-core via scanner/token_safety. SOL gas reserve >=0.25.
+- Per-position cap $500 user limit; multiple positions allowed.
+- Fail closed: stale/disagreeing data, emergency stop, sync unknown, executor sim failure; pendings scope same position/operation only.
+- Portfolio: **1 open** core `two_sided_spot_lp`: ANCx EoWX6h ~$256 in-range edge ~25% active-at-bin. **4vQax closed**. Pending: none.
+- **Latest wake:** `fee_velocity_change` (-1.58% sustained, pool) → **hold** EoWX ANCx; in-range active-at-bin; position_fee_velocity ~0.112/h >> floor 0.002/h; claim ~$0.11 < sweep min; pnl_vs_hold_hype ~-12.66 (24h delta +0.17).
 
 ## Lessons
 - [provisional] One-sided USDC DLMM is a directional short-vol bet, not fee-neutral LP: cohort went econ-dead on HYPE uptrend (~$1k+ deployed, near-zero position fees for multi-day stretches) (n=7, as_of=2026-07-04, src=research/strategy_scorecard.json#one_sided_usdc) | falsify: next 3 one-sided USDC entries avg active-at-bin >=70% and econ-OOR <=20% | review: 2026-07-18
@@ -31,6 +30,7 @@
 - Cron submit: after rebalance remove, run `market_watch` before `rebalance_resume` (post_remove_chain_sync gate).
 - F2Bst two_sided width: r60 rebalance_add fails InvalidRealloc on-chain; use r24 (49 bins) unless sim proves wider feasible.
 - `honcho_search` unavailable in Hermes toolset — use scorecard/ledger/MEMORY.
+- Midcap `consider_enter` wakes cannot live-submit until `execution_helper.cjs` `dlmm()` accepts non-HYPE/USDC pools (current error `pool_not_hype_usdc`).
 - Packet-to-packet `position_fee_velocity` delta noise: avoid single-reading closes while active-at-bin and 6h grace remain open.
 - Batch claims on `active_portfolio_review` when claim-check verdict claim (not per-wake micro-claims).
 - Expired `inventory_posture` requires restore or fresh journal — stale USDC-in-LP thesis does not auto-renew.
