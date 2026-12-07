@@ -8,7 +8,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1",
     "@meteora-ag/dlmm": "^1.9.10",
