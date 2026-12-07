@@ -13,7 +13,8 @@ backups) is intentionally not committed — the agent regenerates all of it.
 - Ubuntu 24.04, 4 GB RAM minimum **plus a 2 GB swapfile** (four gateways ≈ 450 MB
   each; the 2 GB/no-swap configuration caused OOM kills that silently stalled the
   decision layer — see MEMORY.md).
-- Packages: `python3` (3.11+), `nodejs` (20+) + `npm`, `git`, `flock` (util-linux),
+- Packages: `python3` (**3.10 or newer**, tested on 3.11; the test suite fails on 3.9),
+  `nodejs` (20+) + `npm`, `git`, `flock` (util-linux),
   `gh` (optional, for repo access).
 
 ```sh
