@@ -11,12 +11,13 @@ Additions over the original wrapper (2026-07-03 self-learning update):
 2. Learning-artifact refresh — after each watcher tick, rebuild the position
    ledger, equity mark, and strategy scorecard (deterministic local scripts).
 3. Health alerts via scripts/notify.py (no-op until TELEGRAM_BOT_TOKEN and
-   TELEGRAM_CHAT_ID exist in /root/.hermes/.env): quota exhausted, decision
+   TELEGRAM_CHAT_ID exist in ~/.hermes/.env): quota exhausted, decision
    layer down while positions are open, stuck manual-review pending.
 """
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -24,14 +25,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path('/root/meteora-agent')
+ROOT = Path(os.environ.get('METEORA_AGENT_DIR', str(Path.home() / 'meteora-agent')))
 PROFILE = 'meteoratrader'
 TRADE_DECISION_JOB_ID = 'a9b6df1b9a2c'
 TRIGGER_LOG = ROOT / 'logs' / 'watcher_triggers.jsonl'
 RUNNER_LOG = ROOT / 'logs' / 'watcher_trigger_runner.log'
 TRIGGER_LOCK = ROOT / 'state' / 'trade_decision_trigger.lock'
 TRADE_DECISION_CONTROL = ROOT / 'config' / 'trade_decision_control.json'
-AUTH_JSON = Path('/root/.hermes/auth.json')
+AUTH_JSON = Path.home() / '.hermes' / 'auth.json'
 DELAY_SECONDS = 20
 CLAIM_TTL_SECONDS = 300
 LEARNING_STALE_GRACE_HOURS = 2
@@ -214,13 +215,13 @@ def _find_job_by_id(jobs_data: dict, job_id: str) -> dict | None:
     return None
 
 
-def learning_jobs_path(profile: str, jobs_root: Path = Path('/root/.hermes/profiles')) -> Path:
+def learning_jobs_path(profile: str, jobs_root: Path = Path.home() / '.hermes' / 'profiles') -> Path:
     return jobs_root / profile / 'cron' / 'jobs.json'
 
 
 def check_learning_target_jobs(
     *,
-    jobs_root: Path = Path('/root/.hermes/profiles'),
+    jobs_root: Path = Path.home() / '.hermes' / 'profiles',
     now: datetime | None = None,
     notify_fn=notify,
 ) -> dict:

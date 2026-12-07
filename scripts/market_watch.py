@@ -7,7 +7,7 @@ try:
 except ModuleNotFoundError:
     from scripts.market_features import summarize_ohlcv, pct_change, bps_change, now_ms
 ROOT=Path(__file__).resolve().parents[1]
-HERMES_ENV=Path('/root/.hermes/.env')
+HERMES_ENV=Path.home()/'.hermes'/'.env'
 SOL='So11111111111111111111111111111111111111112'  # SOL is retained only for gas / fee-reserve checks.
 BASE_SYMBOL='HYPE'
 BASE='98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g'

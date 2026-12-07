@@ -26,7 +26,7 @@
       "origin": null,
       "paused_at": null,
       "paused_reason": null,
-      "prompt": "Work in /root/meteora-agent. You are the real Hermes Meteora feature/opportunity lab profile; do not behave like a script-only watchdog. The attached script output is deterministic feature_lab.py evidence, not the whole job. Read prompts/feature-lab.md and follow it. Read research/SCHEMAS.md, config/strategy_registry.json, config/feature_registry.json, research/candidates.jsonl, research/strategy_proposals.jsonl, research/experiments/latest_feature_lab.json, history/market_snapshots.jsonl, state/latest_market_packet.json, state/latest_wake_evaluation.json, and research/trade_recommendations.jsonl. Maintain strategy registry conservatively and append advisory active/monitor/avoid recommendations only when evidence supports them. Do not submit transactions, change live trading limits, or bypass executor gates. Return compact JSON. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
+      "prompt": "Work in <REPO_DIR>. You are the real Hermes Meteora feature/opportunity lab profile; do not behave like a script-only watchdog. The attached script output is deterministic feature_lab.py evidence, not the whole job. Read prompts/feature-lab.md and follow it. Read research/SCHEMAS.md, config/strategy_registry.json, config/feature_registry.json, research/candidates.jsonl, research/strategy_proposals.jsonl, research/experiments/latest_feature_lab.json, history/market_snapshots.jsonl, state/latest_market_packet.json, state/latest_wake_evaluation.json, and research/trade_recommendations.jsonl. Maintain strategy registry conservatively and append advisory active/monitor/avoid recommendations only when evidence supports them. Do not submit transactions, change live trading limits, or bypass executor gates. Return compact JSON. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
       "provider": null,
       "repeat": {
         "completed": 42,
@@ -47,7 +47,7 @@
         "binance-spot-api"
       ],
       "state": "scheduled",
-      "workdir": "/root/meteora-agent"
+      "workdir": "<REPO_DIR>"
     }
   ],
   "updated_at": "2026-07-03T18:30:38.502822+00:00"

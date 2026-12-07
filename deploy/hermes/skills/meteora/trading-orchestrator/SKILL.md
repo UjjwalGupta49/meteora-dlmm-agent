@@ -6,10 +6,10 @@ created_by: agent
 
 # Trading Orchestrator
 
-Use this skill only for `/root/meteora-agent` LLM jobs: `meteora-trade-decision` and `meteora-reflection`.
+Use this skill only for `<REPO_DIR>` LLM jobs: `meteora-trade-decision` and `meteora-reflection`.
 
 ## Start-of-run context
-1. Read `/root/meteora-agent/.hermes.md` as the constitution.
+1. Read `<REPO_DIR>/.hermes.md` as the constitution.
 2. If a `honcho_search` tool is available in the current toolset, call it at the start for relevant Meteora LP lessons; if it is not available, skip it silently and rely on MEMORY.md, `research/strategy_scorecard.json`, and local logs/history. Never fabricate honcho results.
 3. Read `MEMORY.md`, `config/trading_limits.json`, `config/feature_registry.json`, `config/strategy_registry.json`, recent research/lab handoffs (`research/experiments/latest_feature_lab.json`, `research/candidates.jsonl`, optional `research/trade_recommendations.jsonl`), current wake/packet state, open positions, and pending transactions.
 4. Load only the extra skill needed for the current question:
@@ -80,4 +80,4 @@ Return compact JSON with action, rationale, data_used, risk_checks, execution_st
 
 ## Structured strategy registry and recommendations
 
-Use `/root/meteora-agent/config/strategy_registry.json` as the machine-editable strategy registry and `/root/meteora-agent/research/trade_recommendations.jsonl` as the advisory recommendation handoff. Strategies/recommendations never grant live-submit permission. The trader must still pass all source, pending, emergency, sizing, simulation, and executor gates. Entry analysis should classify momentum vs mean-reversion dip vs avoid; negative recent return can be constructive only with stabilization evidence and conservative range/sizing.
+Use `<REPO_DIR>/config/strategy_registry.json` as the machine-editable strategy registry and `<REPO_DIR>/research/trade_recommendations.jsonl` as the advisory recommendation handoff. Strategies/recommendations never grant live-submit permission. The trader must still pass all source, pending, emergency, sizing, simulation, and executor gates. Entry analysis should classify momentum vs mean-reversion dip vs avoid; negative recent return can be constructive only with stabilization evidence and conservative range/sizing.

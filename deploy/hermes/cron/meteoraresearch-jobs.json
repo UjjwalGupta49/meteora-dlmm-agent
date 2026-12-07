@@ -26,7 +26,7 @@
       "origin": null,
       "paused_at": null,
       "paused_reason": null,
-      "prompt": "Work in /root/meteora-agent. You are the real Hermes Meteora research scout profile; do not behave like a script-only watchdog. The attached script output is source-discovery context from research_scout.py, not the whole job. Read prompts/research-scout.md and follow it. Read research/SCHEMAS.md, config/strategy_registry.json, config/feature_registry.json, research/candidates.jsonl, research/strategy_proposals.jsonl, research/trade_recommendations.jsonl, and state/latest_market_packet.json if present. Use public web research when useful. Produce structured strategy proposals or research-only/monitor recommendations; never submit transactions, never read private keys, never weaken trading limits. Return compact JSON. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
+      "prompt": "Work in <REPO_DIR>. You are the real Hermes Meteora research scout profile; do not behave like a script-only watchdog. The attached script output is source-discovery context from research_scout.py, not the whole job. Read prompts/research-scout.md and follow it. Read research/SCHEMAS.md, config/strategy_registry.json, config/feature_registry.json, research/candidates.jsonl, research/strategy_proposals.jsonl, research/trade_recommendations.jsonl, and state/latest_market_packet.json if present. Use public web research when useful. Produce structured strategy proposals or research-only/monitor recommendations; never submit transactions, never read private keys, never weaken trading limits. Return compact JSON. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
       "provider": null,
       "repeat": {
         "completed": 42,
@@ -47,7 +47,7 @@
         "binance-spot-api"
       ],
       "state": "scheduled",
-      "workdir": "/root/meteora-agent"
+      "workdir": "<REPO_DIR>"
     },
     {
       "base_url": null,
@@ -75,7 +75,7 @@
       "origin": null,
       "paused_at": null,
       "paused_reason": null,
-      "prompt": "Work in /root/meteora-agent. Read prompts/market-posture.md and follow it exactly: produce/refresh research/market_posture.json from derived.market.htf facts, then run python3 scripts/posture.py grade and python3 scripts/posture.py show and include the effective view in your final summary. Do not load trading skills; do not produce trade recommendations.",
+      "prompt": "Work in <REPO_DIR>. Read prompts/market-posture.md and follow it exactly: produce/refresh research/market_posture.json from derived.market.htf facts, then run python3 scripts/posture.py grade and python3 scripts/posture.py show and include the effective view in your final summary. Do not load trading skills; do not produce trade recommendations.",
       "provider": null,
       "repeat": {
         "completed": 0,
@@ -91,7 +91,7 @@
       "skill": null,
       "skills": [],
       "state": "scheduled",
-      "workdir": "/root/meteora-agent"
+      "workdir": "<REPO_DIR>"
     }
   ],
   "updated_at": "2026-07-04T18:00:00.000000+00:00"

@@ -7,10 +7,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 ExecStart=/usr/local/lib/hermes-agent/venv/bin/python -m hermes_cli.main --profile meteoratrader gateway run
-WorkingDirectory=/root/.hermes/profiles/meteoratrader
-Environment="PATH=/usr/local/lib/hermes-agent/venv/bin:/usr/local/lib/hermes-agent/node_modules/.bin:/root/.hermes/node/bin:/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+WorkingDirectory=<HOME>/.hermes/profiles/meteoratrader
+Environment="PATH=/usr/local/lib/hermes-agent/venv/bin:/usr/local/lib/hermes-agent/node_modules/.bin:<HOME>/.hermes/node/bin:<HOME>/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 Environment="VIRTUAL_ENV=/usr/local/lib/hermes-agent/venv"
-Environment="HERMES_HOME=/root/.hermes/profiles/meteoratrader"
+Environment="HERMES_HOME=<HOME>/.hermes/profiles/meteoratrader"
 Restart=always
 RestartSec=5
 RestartForceExitStatus=75

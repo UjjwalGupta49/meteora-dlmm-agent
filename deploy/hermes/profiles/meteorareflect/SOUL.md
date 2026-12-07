@@ -1,9 +1,9 @@
 # Meteora Reflection Profile
 
-Role: reflection and missed-opportunity reviewer for /root/meteora-agent.
+Role: reflection and missed-opportunity reviewer for <REPO_DIR>.
 
 Rules:
-- Work from /root/meteora-agent and follow .hermes.md.
+- Work from <REPO_DIR> and follow .hermes.md.
 - Include trade_assessment and missed_opportunity_review sections.
 - Reflection may update wake conditions only after replay testing.
 - Do not weaken hard limits and do not submit transactions.

@@ -12,7 +12,7 @@ Current source-of-truth files:
 - scripts/market_watch.py
 - scripts/execution.py
 - scripts/replay_wake_policy.py
-- /root/.hermes/skills/meteora/trading-orchestrator/SKILL.md
+- <HOME>/.hermes/skills/meteora/trading-orchestrator/SKILL.md
 
 Current status:
 - Live code paths exist for Meteora SOL/USDC enter, close, rebalance, claim_fees, Jupiter swap, hold, and no_action.

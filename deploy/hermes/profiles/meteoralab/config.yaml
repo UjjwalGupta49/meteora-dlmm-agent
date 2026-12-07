@@ -73,7 +73,7 @@ agent:
 terminal:
   backend: local
   modal_mode: auto
-  cwd: /root/meteora-agent
+  cwd: <REPO_DIR>
   timeout: 180
   env_passthrough: []
   home_mode: auto

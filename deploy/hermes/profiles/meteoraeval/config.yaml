@@ -73,7 +73,7 @@ agent:
 terminal:
   backend: local
   modal_mode: auto
-  cwd: /root/meteora-agent-eval-sandbox
+  cwd: <EVAL_SANDBOX_DIR>
   timeout: 180
   env_passthrough: []
   home_mode: auto

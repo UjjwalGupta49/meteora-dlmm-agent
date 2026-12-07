@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Telegram notifier for the Meteora agent.
 
-Reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from /root/.hermes/.env (or the
+Reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from ~/.hermes/.env (or the
 process environment). Safe by design: exits 0 and reports not_configured when
 credentials are missing, never prints token values, and rate-limits repeated
 alerts through a dedupe key in state/notify_state.json.
@@ -15,7 +15,7 @@ import argparse, json, os, re, time, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HERMES_ENV = Path('/root/.hermes/.env')
+HERMES_ENV = Path.home() / '.hermes' / '.env'
 STATE_PATH = ROOT / 'state' / 'notify_state.json'
 MAX_TEXT = 3500
 

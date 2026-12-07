@@ -15,15 +15,15 @@ multi-agent implementation fleets that ship reviewed PRs.
 
 ## System map
 
-- **VM**: `ssh <HOST>`, repo at `/root/meteora-agent` (this repo), live capital.
-- **Five Hermes profiles** under `/root/.hermes/profiles/`: `meteoratrader` (watcher cron
+- **VM**: `ssh <HOST>`, repo at `<REPO_DIR>` (this repo), live capital.
+- **Five Hermes profiles** under `<HOME>/.hermes/profiles/`: `meteoratrader` (watcher cron
   */5min + gated LLM trade decisions; the only submit authority), `meteorareflect` (daily
   reflection), `meteoraresearch` (scout 6h + market posture 8h), `meteoralab` (feature lab),
   `meteoraeval` (dormant sandbox).
 - **Wrappers live OUTSIDE the repo** and are mirrored in `deploy/hermes/profiles/`:
   the trader watcher wrapper (quota guard, health alerts, posture fallback, decision trigger)
   and the shared `learning_watch.py`. Repo changes to these files do nothing until copied to
-  `/root/.hermes/profiles/<p>/scripts/`.
+  `<HOME>/.hermes/profiles/<p>/scripts/`.
 - **Authority chain composes by min()**: user `config/trading_limits.json` ≥ posture ceiling
   (`research/market_posture.json` via `scripts/posture.py`) ≥ agent `config/risk_policy.json`
   ≥ per-wake judgment.
@@ -54,17 +54,17 @@ multi-agent implementation fleets that ship reviewed PRs.
 
 ```sh
 ssh <HOST>
-cd /root/meteora-agent && git status   # handle drift per rules above
+cd <REPO_DIR> && git status   # handle drift per rules above
 git pull --ff-only origin main
 # wrappers (only if deploy/hermes/profiles/** changed) — backup then copy:
 TS=$(date +%Y%m%dT%H%M%S)
-cp -a /root/.hermes/profiles/meteoratrader/scripts/market_watch.py{,.bak-$TS}
-cp deploy/hermes/profiles/meteoratrader/scripts/market_watch.py /root/.hermes/profiles/meteoratrader/scripts/
+cp -a <HOME>/.hermes/profiles/meteoratrader/scripts/market_watch.py{,.bak-$TS}
+cp deploy/hermes/profiles/meteoratrader/scripts/market_watch.py <HOME>/.hermes/profiles/meteoratrader/scripts/
 for p in meteorareflect meteoraresearch meteoralab; do
-  cp -a /root/.hermes/profiles/$p/scripts/learning_watch.py{,.bak-$TS}
-  cp deploy/hermes/profiles/shared/learning_watch.py /root/.hermes/profiles/$p/scripts/
+  cp -a <HOME>/.hermes/profiles/$p/scripts/learning_watch.py{,.bak-$TS}
+  cp deploy/hermes/profiles/shared/learning_watch.py <HOME>/.hermes/profiles/$p/scripts/
 done
-# skills changed? copy deploy/hermes/skills/... to /root/.hermes/skills/...
+# skills changed? copy deploy/hermes/skills/... to <HOME>/.hermes/skills/...
 # crontab lines changed? diff deploy/system/root-crontab.txt vs crontab -l, append what's missing
 npm test   # full python + node suite ON THE VM
 ```
@@ -160,7 +160,7 @@ The bar (rejected work is cheaper than shipped bugs):
 - **zsh over ssh** mangles `==`, `=====`, and f-string quotes in heredocs — use double quotes
   and avoid bare `=`-runs in remote one-liners.
 - Hermes cron `last_status`/`last_error` live in
-  `/root/.hermes/profiles/<p>/cron/jobs.json`; `learning_watch.py` treats non-ok status as
+  `<HOME>/.hermes/profiles/<p>/cron/jobs.json`; `learning_watch.py` treats non-ok status as
   due (retry) and now pages Telegram on error.
 - `quote-api.jup.ag` does not resolve on the VM — Jupiter quotes go through
   `lite-api.jup.ag/swap/v1/quote`, and pair-pool route probes need

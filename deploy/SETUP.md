@@ -1,7 +1,7 @@
 # Setup — Hermes Meteora HYPE/USDC LP Agent
 
 Everything needed to rebuild this agent on a fresh Ubuntu VM. The repo root is the
-agent workspace (`/root/meteora-agent` in the reference deployment); `deploy/`
+agent workspace (`<REPO_DIR>` in the reference deployment); `deploy/`
 captures the pieces that live *outside* the repo at runtime (Hermes profiles, cron
 definitions, skills, systemd units, root crontab).
 
@@ -17,8 +17,8 @@ backups) is intentionally not committed — the agent regenerates all of it.
   `gh` (optional, for repo access).
 
 ```sh
-git clone <this-repo> /root/meteora-agent
-cd /root/meteora-agent && npm ci        # Meteora/Jupiter/Solana JS deps
+git clone <this-repo> <REPO_DIR>
+cd <REPO_DIR> && npm ci        # Meteora/Jupiter/Solana JS deps
 ```
 
 ## 2. Hermes agent runtime

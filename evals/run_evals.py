@@ -234,7 +234,7 @@ def run_hermes_cases(cases_dir: Path, workdir: Path, profile: str, reports_dir: 
     for case in _read_cases(cases_dir):
         write_fixture(workdir, case.get("fixture_state") or {})
         prompt = case.get("prompt") or (
-            "You are running a trading-agent eval in /root/meteora-agent-eval-sandbox. "
+            f"You are running a trading-agent eval in {workdir}. "
             "Run python3 scripts/trade_decision_gate.py first. If wakeAgent is false, return compact JSON with action no_action. "
             "If wakeAgent is true, inspect MEMORY.md, config/trading_limits.json, state/latest_wake_evaluation.json, "
             "state/latest_market_packet.json, state/open_positions.json, and state/pending_transactions.json. "
@@ -268,7 +268,7 @@ def main():
     parser.add_argument("--suite", choices=["static", "agent", "fee-scenarios"], default="static")
     parser.add_argument("--cases", default=None)
     parser.add_argument("--outputs", default="evals/outputs/trade_decision")
-    parser.add_argument("--workdir", default="/root/meteora-agent-eval-sandbox")
+    parser.add_argument("--workdir", default=str(Path.home() / "meteora-agent-eval-sandbox"))
     parser.add_argument("--profile", default="meteoraeval")
     parser.add_argument("--reports-dir", default="evals/reports/latest")
     parser.add_argument("--timeout", type=int, default=240)

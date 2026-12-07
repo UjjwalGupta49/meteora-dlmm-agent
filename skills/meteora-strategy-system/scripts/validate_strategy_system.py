@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import json, subprocess, sys
-ROOT=Path('/root/meteora-agent')
+ROOT=Path(__file__).resolve().parents[3]
 required=[ROOT/'skills/meteora-strategy-system/SKILL.md', ROOT/'skills/meteora-strategy-system/references/strategy-cards.md', ROOT/'config/strategy_registry.json']
 missing=[str(p) for p in required if not p.exists()]
 summary={}

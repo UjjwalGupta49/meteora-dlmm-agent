@@ -39,7 +39,7 @@
   },
   {
    "id": "local_trading_yield_analysis_skill",
-   "path": "/root/.hermes/skills/trading/yield-analysis/SKILL.md",
+   "path": "<HOME>/.hermes/skills/trading/yield-analysis/SKILL.md",
    "tags": [
     "trading-skill",
     "yield",
@@ -50,7 +50,7 @@
   },
   {
    "id": "local_trading_impermanent_loss_skill",
-   "path": "/root/.hermes/skills/trading/impermanent-loss/SKILL.md",
+   "path": "<HOME>/.hermes/skills/trading/impermanent-loss/SKILL.md",
    "tags": [
     "trading-skill",
     "impermanent-loss",

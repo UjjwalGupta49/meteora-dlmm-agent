@@ -9,8 +9,8 @@ from pathlib import Path
 
 import scripts.incidents as incidents
 
-ROOT = Path('/root/meteora-agent')
-JOBS_JSON_PATH = Path('/root/.hermes/profiles/meteoratrader/cron/jobs.json')
+ROOT = Path(__file__).resolve().parents[1]
+JOBS_JSON_PATH = Path.home() / '.hermes' / 'profiles' / 'meteoratrader' / 'cron' / 'jobs.json'
 WATCHED_JOBS = {'meteora-market-watch', 'meteora-trade-decision'}
 SEVERITY = 'P1'
 

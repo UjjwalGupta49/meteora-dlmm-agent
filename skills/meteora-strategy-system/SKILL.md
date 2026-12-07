@@ -20,9 +20,9 @@ Before any strategy reasoning, read `research/strategy_scorecard.json` (compact 
 
 - `references/strategy-cards.md` — human/agent-readable strategy definitions and self-improvement notes.
 - `references/runtime-artifacts.md` — exact JSON handoff contracts and safety invariants.
-- `/root/meteora-agent/config/strategy_registry.json` — machine-readable projection used by scripts/evals/watcher.
-- `/root/meteora-agent/research/trade_recommendations.jsonl` — advisory recommendation handoff.
-- `/root/meteora-agent/research/strategy_proposals.jsonl` — proposed strategy changes from research/lab/reflection.
+- `<REPO_DIR>/config/strategy_registry.json` — machine-readable projection used by scripts/evals/watcher.
+- `<REPO_DIR>/research/trade_recommendations.jsonl` — advisory recommendation handoff.
+- `<REPO_DIR>/research/strategy_proposals.jsonl` — proposed strategy changes from research/lab/reflection.
 
 ## Workflow by profile
 
@@ -51,7 +51,7 @@ Before any strategy reasoning, read `research/strategy_scorecard.json` (compact 
 3. Add or revise eval cases when changing strategy behavior.
 4. Keep safety constraints stricter than or equal to previous behavior unless the user explicitly approves loosening.
 
-Entry and sizing posture is defined in the "Capital posture and portfolio doctrine" section of `/root/meteora-agent/.hermes.md`; treat that as the single source.
+Entry and sizing posture is defined in the "Capital posture and portfolio doctrine" section of `<REPO_DIR>/.hermes.md`; treat that as the single source.
 Hard safety gates stay non-negotiable.
 Exploration of untested strategy cards happens within the doctrine's exploration budget at reduced size.
 
@@ -66,7 +66,7 @@ Exploration of untested strategy cards happens within the doctrine's exploration
 ## When updating strategies
 
 1. Patch `references/strategy-cards.md` first.
-2. Sync the JSON projection in `/root/meteora-agent/config/strategy_registry.json`.
+2. Sync the JSON projection in `<REPO_DIR>/config/strategy_registry.json`.
 3. Validate with `python3 scripts/strategy_registry.py --print-summary`.
 4. Run targeted tests when code/wake behavior changes.
 5. Record the reason in `research/strategy_proposals.jsonl` or the reflection output.

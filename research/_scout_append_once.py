@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-ROOT = Path("/root/meteora-agent/research")
+ROOT = Path(__file__).resolve().parent
 ts = 1783080120000
 exp = ts + 6 * 3600 * 1000
 

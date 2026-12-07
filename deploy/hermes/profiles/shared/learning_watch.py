@@ -12,15 +12,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path('/root/meteora-agent')
+ROOT = Path(os.environ.get('METEORA_AGENT_DIR', str(Path.home() / 'meteora-agent')))
 TRIGGER_LOG = ROOT / 'logs' / 'watcher_triggers.jsonl'
-AUTH_JSON = Path('/root/.hermes/auth.json')
+AUTH_JSON = Path.home() / '.hermes' / 'auth.json'
 DELAY_SECONDS = 20
 PROFILE_DEFAULTS = {
     'meteoraresearch': ('8e9c111efdb3', 6.0),
@@ -70,7 +71,7 @@ def codex_quota_exhausted() -> bool:
 
 
 def jobs_path(profile: str) -> Path:
-    return Path(f'/root/.hermes/profiles/{profile}/cron/jobs.json')
+    return Path.home() / '.hermes' / 'profiles' / profile / 'cron' / 'jobs.json'
 
 
 def lock_path(profile: str) -> Path:

@@ -20,7 +20,7 @@
       "origin": null,
       "paused_at": null,
       "paused_reason": null,
-      "prompt": "Work in /root/meteora-agent. Follow .hermes.md and the trading-orchestrator role. Run a reflection over local MEMORY.md, config/wake_conditions.json, config/feature_registry.json, logs, decisions, executions, and history snapshots. Include explicit trade_assessment and missed_opportunity_review. You may propose or apply wake-condition changes only after replay testing. Do not weaken config/trading_limits.json. Do not submit transactions. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
+      "prompt": "Work in <REPO_DIR>. Follow .hermes.md and the trading-orchestrator role. Run a reflection over local MEMORY.md, config/wake_conditions.json, config/feature_registry.json, logs, decisions, executions, and history snapshots. Include explicit trade_assessment and missed_opportunity_review. You may propose or apply wake-condition changes only after replay testing. Do not weaken config/trading_limits.json. Do not submit transactions. Load/use the meteora-strategy-system skill as the canonical strategy-learning surface; treat config/strategy_registry.json as a machine-readable projection, not the conceptual source of truth.",
       "provider": null,
       "repeat": {
         "completed": 17,
@@ -39,7 +39,7 @@
         "meteora-strategy-system"
       ],
       "state": "scheduled",
-      "workdir": "/root/meteora-agent"
+      "workdir": "<REPO_DIR>"
     }
   ],
   "updated_at": "2026-07-03T12:02:55.835966+00:00"

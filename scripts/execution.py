@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HERMES_ENV = Path("/root/.hermes/.env")
+HERMES_ENV = Path.home() / ".hermes" / ".env"
 SOL = "So11111111111111111111111111111111111111112"  # SOL is gas/reserve only.
 BASE_SYMBOL = "HYPE"
 BASE = "98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g"
