@@ -1,63 +1,67 @@
-# Meteora Live HYPE/USDC Agent
+# Meteora DLMM Agent
 
-Live-gated Hermes architecture for Meteora DLMM HYPE/USDC LP management.
+An autonomous liquidity-provider agent for [Meteora DLMM](https://docs.meteora.ag/) pools on Solana, built on the [Hermes Agent](https://github.com/NousResearch/hermes-agent) runtime.
 
-Status: five-profile live fleet on the VM. Live Hermes gateways and scheduler wrappers are deployed; see `deploy/SETUP.md` for cron wiring. Live submission is enabled in `config/trading_limits.json`, but every fund-moving executor call still requires explicit `--submit` and passes executor safety checks; verification commands must omit `--submit`.
+A deterministic watcher reads the market every five minutes. Most of the time nothing needs doing, so no model is called. When something changes (price leaves a position's range, fees spike, data goes stale), a language model is woken with a compact summary and picks one action: enter, hold, close, rebalance, claim fees, swap, or do nothing. That action can only reach the chain through one executor script, which enforces hard limits, simulates every transaction first, and reconciles pending transactions before doing anything else.
 
-## Five-profile architecture
+> **Safety.** This is experimental software, not financial advice. Live submission is **off by default** (`"allow_submit": false` in `config/trading_limits.json`): fund-moving commands fail closed with `submission_disabled_by_trading_limits`, and even with submission enabled each one also needs an explicit `--submit` flag. The agent targets **Solana mainnet only**; there is no devnet mode. DLMM positions can lose money to impermanent loss, fees and bad decisions. If you enable submission, use a throwaway wallet with an amount you can lose. Never commit a private key.
 
-Five Hermes profiles under `<HOME>/.hermes/profiles/`:
+## Why
 
-| Profile | Role |
-|---------|------|
-| `meteoratrader` | Watcher (*/5 min) + gated LLM trade decisions — sole live-submit authority |
-| `meteorareflect` | Scheduled 4-hour reflection (trade assessment + missed-opportunity review) |
-| `meteoraresearch` | Research scout + market posture refresh |
-| `meteoralab` | Feature lab / local evaluator |
-| `meteoraeval` | Offline evaluation harness |
+LP management on a concentrated-liquidity AMM is mostly waiting, with a few moments where acting fast matters. I wanted to see how far a cheap deterministic loop plus an occasionally woken model could get, and how to make that safe enough to run with real funds: hard limits the model can't edit, fail-closed data checks, and a learning loop that has to show evidence before changing its own thresholds.
 
-Core trading jobs (meteoratrader):
-- meteora-market-watch: script-only, cron */5 * * * *. Collects live Meteora/Jupiter/Binance/RPC/wallet public state, syncs state/open_positions.json from chain only after complete owner-position reads, writes state/latest_market_packet.json, appends history/market_snapshots.jsonl, and writes state/latest_wake_evaluation.json.
-- meteora-trade-decision: gated LLM, fired by the watcher wrapper when wakeAgent is true. False gate final line is {"wakeAgent": false}; true gate injects compact context. Performs post-close review itself when close is observed.
+## How it works
 
-Learning jobs (research / lab / reflect) use `deploy/hermes/profiles/shared/learning_watch.py` as the quota-guarded cron wrapper; see `deploy/SETUP.md` for cron wiring.
+- **Watcher** (`scripts/market_watch.py`, cron every 5 min, no model): pulls Meteora DLMM pool state, Jupiter prices and routes, Binance HYPE perp stats and the wallet's on-chain positions. It writes a market packet and decides whether to wake the model (`config/wake_conditions.json`, with cooldowns so a stuck condition doesn't wake it every tick).
+- **Gate and decision** (`scripts/trade_decision_gate.py`, `prompts/trade-decision.md`): the model only runs when the gate says `wakeAgent: true`, and it records a structured decision with a prediction and an invalidation rule.
+- **Executor** (`scripts/execution.py` and `scripts/execution_helper.cjs`): the only code path that can sign. It uses `@meteora-ag/dlmm` to build add, remove, claim and rebalance transactions, checks caps, data freshness, the emergency stop and pending transactions, then simulates. It submits only with `--submit` and `allow_submit: true`. It rejects SDK actions that expand to more than one transaction.
+- **Sizing and simulation** (`scripts/position_sizer.py`, `sim/`): a DLMM micro-simulator and entry planner estimate fee capture against impermanent loss and costs before entry.
+- **Learning loop** (separate Hermes profiles for reflection, research, lab and eval): grades past predictions, replays wake policy against history (`scripts/replay_wake_policy.py`), and can change thresholds only after replay evidence. It can never change `config/trading_limits.json`.
+- **Read-only views**: `scripts/alpha_scoreboard.py` (P&L against simply holding) and `scripts/fee_console.py` (a localhost-only HTTP dashboard with no trading).
 
-**Deployment note:** after merging wrapper changes in this repo, copy updated scripts to live profiles — e.g. `deploy/hermes/profiles/meteoratrader/scripts/market_watch.py` → `~/.hermes/profiles/meteoratrader/scripts/` and `deploy/hermes/profiles/shared/learning_watch.py` → each learning profile's `scripts/`. See `deploy/SETUP.md` for the full copy list.
+`.hermes.md` is the agent's constitution: the invariants every profile must follow.
 
-## Important files
+## Run it
 
-- .hermes.md: project constitution and non-editable invariants.
-- config/trading_limits.json: user-owned hard limits; reflection may not weaken it.
-- config/wake_conditions.json: editable wake thresholds.
-- prompts/trade-decision.md and prompts/reflection.md: concise job prompts.
-- MEMORY.md: compact operational memory.
-- scripts/market_watch.py: live non-LLM collector and wake evaluator. It loads only public watcher env vars from <HOME>/.hermes/.env when run from a plain SSH shell.
-- scripts/trade_decision_gate.py: strict wakeAgent gate output with stale/malformed state checks.
-- scripts/alpha_scoreboard.py: deterministic north-star scoreboard (`pnl_vs_hold_hype_usd`, owned/best-available 24h Fee/TVL tables); writes runtime output to `research/alpha_scoreboard.json`.
-- scripts/fee_console.py: read-only fee-first demo console over local agent artifacts (`state/open_positions.json`, `state/incidents.json`, `state/latest_market_packet.json`). Binds to `127.0.0.1:8790` by default; use SSH port-forwarding for remote viewing. GET-only (`/`, `/api/summary`, `/incidents/<id>`); no trading, mutation, or live network calls.
-- scripts/execution.py: serialized live execution boundary with fail-closed state reads, independent risk checks, durable pre-send signatures, and truthful submission/confirmation reconciliation. Rebalance fully closes the old position, waits for chain resync, then resumes the same parent ID to create a new position; it does not perform an automatic swap. Verification omits --submit.
-- scripts/replay_wake_policy.py: replay evaluator for reflection.
+Requirements: Python **3.10+** (tested on 3.11), Node.js 22+, npm.
 
-## Fee console (local / SSH tunnel)
-
-`scripts/fee_console.py` is a read-only GET-only HTTP view of fee desk state. Default bind is `127.0.0.1:8790`; reach a remote VM via SSH port-forward (for example `ssh -L 8790:127.0.0.1:8790 root@<vm>`). Optional unit: `deploy/systemd/meteora-fee-console.service` (localhost-only under `<REPO_DIR>`; not enabled by default).
-
-## Manual verification commands from plain SSH
-
-```bash
-env -i HOME=<HOME> PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin python3 scripts/market_watch.py --once --print-summary
-python3 scripts/trade_decision_gate.py
-python3 scripts/alpha_scoreboard.py --print-summary
-python3 scripts/fee_console.py --host 127.0.0.1 --port 8790
-python3 scripts/replay_wake_policy.py --history history/market_snapshots.jsonl
-npm test
-python3 scripts/execution.py no_action
-python3 scripts/execution.py hold
-python3 scripts/execution.py reconcile
+```sh
+git clone https://github.com/UjjwalGupta49/meteora-dlmm-agent.git
+cd meteora-dlmm-agent
+npm ci
+npm test            # 567 Python tests + Node checks; needs no keys or network
 ```
 
-Build/simulation-only transaction checks must omit --submit. Never print .env values. Use only key names when checking environment configuration.
+Read-only market check (public mainnet data, no wallet or keys needed):
 
-Repeated wake reasons use stable condition/entity fingerprints and a 30-minute cooldown. Emergency stop and new state transitions wake immediately; a persistently out-of-range position does not wake the LLM every five minutes.
+```sh
+python3 scripts/market_watch.py --once --print-summary
+python3 scripts/execution.py hold          # records a no-op decision; never signs
+```
 
-For crash safety, live submission rejects an SDK action if it expands to more than one transaction. Simulation still reports the count; the agent must leave it for manual review rather than bypassing the executor or storing signed transaction bytes.
+Running the full agent (the Hermes profiles, cron jobs and a wallet) is described in `deploy/SETUP.md`. Environment variable names are in `deploy/system/env.template`. Keep values in a `.env` that is never committed.
+
+## Results
+
+Ran on Solana mainnet in July 2026 against HYPE/USDC DLMM pools, with a per-position cap of $500. As of 2026-07-12 the scoreboard (recorded in `MEMORY.md`) showed **−$14.06 against simply holding HYPE**. Most of the value so far is in the tooling and the failure cases, which are written up in `skills/hermes-alpha-operations/`.
+
+## Repository map
+
+| Path | What's there |
+|---|---|
+| `scripts/` | Watcher, gate, executor, sizing, scoreboards, alerts |
+| `sim/` | DLMM simulator, entry planner, fee scenarios |
+| `config/` | Hard limits (user-owned), wake conditions, pool universe, strategy registry |
+| `prompts/` | Trade-decision and reflection prompts |
+| `deploy/` | Hermes profiles, cron jobs, systemd units, setup guide |
+| `tests/`, `evals/` | Unit tests and offline evaluation cases |
+
+## Credits
+
+- [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research (MIT), the agent runtime.
+- [Meteora DLMM SDK](https://github.com/MeteoraAg/dlmm-sdk) (`@meteora-ag/dlmm`), [Jupiter](https://dev.jup.ag/) price and swap APIs, and Binance public market data.
+- Much of the code was written with AI coding agents (Claude, Codex) under my direction and review; commit authors reflect that.
+
+## License
+
+MIT. See `LICENSE`.
