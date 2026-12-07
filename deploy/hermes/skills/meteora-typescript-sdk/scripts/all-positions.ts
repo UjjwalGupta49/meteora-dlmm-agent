@@ -2,9 +2,13 @@ import DLMM from "@meteora-ag/dlmm";
 import { Connection, PublicKey } from "@solana/web3.js";
 
 const rpc = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-const user = process.env.SOLANA_PUBLIC_KEY || "<WALLET>";
+// Wallet to inspect: first CLI argument, or SOLANA_PUBLIC_KEY. There is no default.
+const user = process.argv[2] || process.env.SOLANA_PUBLIC_KEY || "";
 
 async function main() {
+  if (!user) {
+    throw new Error("wallet required: pass it as the first argument or set SOLANA_PUBLIC_KEY");
+  }
   const connection = new Connection(rpc, { commitment: "confirmed" });
   const map = await DLMM.getAllLbPairPositionsByUser(connection, new PublicKey(user));
 
