@@ -1,5 +1,5 @@
 {
-  "allow_submit": true,
+  "allow_submit": false,
   "duplicate_width_tolerance_pct": 20,
   "editable_by_reflection": false,
   "emergency_stop_path": "state/emergency_stop",
